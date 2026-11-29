@@ -90,7 +90,15 @@ async def calculate_trading_pnl(
 
     if expenses is None:
         expenses = await Expense.find(
-            {"date": {"$gte": start_str, "$lte": end_str}}
+            {
+                "$or": [
+                    {"date": {"$gte": start_str, "$lte": end_str}},
+                    {
+                        "service_start_date": {"$lte": end_str},
+                        "service_end_date": {"$gte": start_str},
+                    },
+                ]
+            }
         ).to_list()
 
     product_ids = collect_product_ids(txns)
@@ -148,12 +156,29 @@ async def calculate_trading_pnl(
     setup_investment = 0.0
     po_paid = 0.0
 
+    period_s = date.fromisoformat(start_str)
+    period_e = date.fromisoformat(end_str)
     for exp in expenses:
-        total_expenses += exp.amount
+        amt = float(exp.amount or 0.0)
+        s_start = getattr(exp, "service_start_date", None)
+        s_end = getattr(exp, "service_end_date", None)
+        if s_start and s_end:
+            try:
+                sd = date.fromisoformat(s_start[:10])
+                ed = date.fromisoformat(s_end[:10])
+                if ed >= sd:
+                    total_days = (ed - sd).days + 1
+                    ov_s = max(sd, period_s)
+                    ov_e = min(ed, period_e)
+                    ov_days = max(0, (ov_e - ov_s).days + 1)
+                    amt = round(amt * (ov_days / total_days), 2)
+            except ValueError:
+                pass
+        total_expenses += amt
         if is_setup_investment(exp):
-            setup_investment += exp.amount
+            setup_investment += amt
         elif is_purchase_order_payment(exp):
-            po_paid += exp.amount
+            po_paid += amt
 
     inventory_shrinkage = await aggregate_inventory_shrinkage(start, end)
 
@@ -474,6 +499,7 @@ async def calculate_cash_flow_statement(
             if not is_setup_investment(e)
             and not is_purchase_order_payment(e)
             and getattr(e, "payment_method", None) != "inventory"
+            and getattr(e, "payment_status", "paid") != "unpaid"
         )
         opex_paid = round(cash_opex, 2)
         for exp in expenses:
@@ -481,6 +507,7 @@ async def calculate_cash_flow_statement(
                 is_setup_investment(exp)
                 or is_purchase_order_payment(exp)
                 or getattr(exp, "payment_method", None) == "inventory"
+                or getattr(exp, "payment_status", "paid") == "unpaid"
             ):
                 continue
             day = str(getattr(exp, "date", "") or "")[:10]

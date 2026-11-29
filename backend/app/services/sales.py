@@ -219,6 +219,10 @@ async def prepare_sale_body(body: TransactionCreate) -> TransactionCreate:
     total = round(subtotal - line_discount_total - txn_discount + tax + round_off, 2)
     if total < 0:
         total = 0.0
+    if tax == 0.0 and total > 0 and bool((getattr(settings, "vat_number", "") or "").strip()):
+        rate_pct = float(getattr(settings, "tax_rate", 0.0) or 0.0)
+        if rate_pct > 0:
+            tax = round(total * rate_pct / (100.0 + rate_pct), 2)
 
     return body.model_copy(
         update={

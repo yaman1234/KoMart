@@ -27,7 +27,7 @@ def _serialize(notification: Notification) -> dict:
 async def list_notifications(
     unread_only: bool = Query(False, alias="unreadOnly"),
     type: Optional[NotificationType] = Query(None),
-    sync: bool = Query(True),
+    sync: bool = Query(False),
     _: User = Depends(get_current_user),
 ):
     if sync:

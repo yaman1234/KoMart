@@ -13,6 +13,9 @@ class ExpenseCreate(BaseModel):
     payment_method: Optional[str] = None
     is_setup_cost: bool = False
     purchase_order_id: Optional[str] = None
+    service_start_date: Optional[str] = None
+    service_end_date: Optional[str] = None
+    payment_status: str = "paid"
 
 
 class ExpenseUpdate(BaseModel):
@@ -25,6 +28,9 @@ class ExpenseUpdate(BaseModel):
     bill_no: Optional[str] = None
     payment_method: Optional[str] = None
     is_setup_cost: Optional[bool] = None
+    service_start_date: Optional[str] = None
+    service_end_date: Optional[str] = None
+    payment_status: Optional[str] = None
 
 
 class ExpenseResponse(BaseModel):
@@ -39,6 +45,9 @@ class ExpenseResponse(BaseModel):
     payment_method: Optional[str]
     is_setup_cost: bool
     purchase_order_id: Optional[str] = None
+    service_start_date: Optional[str] = None
+    service_end_date: Optional[str] = None
+    payment_status: str = "paid"
     items: Optional[list[dict]] = None
     created_at: str
     updated_at: str

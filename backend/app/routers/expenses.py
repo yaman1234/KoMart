@@ -53,6 +53,9 @@ def _to_response(e: Expense) -> ExpenseResponse:
         payment_method=e.payment_method,
         is_setup_cost=e.is_setup_cost,
         purchase_order_id=getattr(e, "purchase_order_id", None),
+        service_start_date=getattr(e, "service_start_date", None),
+        service_end_date=getattr(e, "service_end_date", None),
+        payment_status=getattr(e, "payment_status", "paid") or "paid",
         items=getattr(e, "items", None),
         created_at=e.created_at.isoformat(),
         updated_at=e.updated_at.isoformat(),
@@ -370,8 +373,11 @@ async def create_expense(
         pass
     expense = Expense(**data)
     await expense.insert()
-    from app.services.wallet_ledger import post_expense
-    await post_expense(expense, created_by=current_user.name)
+    if getattr(expense, "payment_status", "paid") != "unpaid":
+        from app.services.wallet_ledger import post_expense
+        await post_expense(expense, created_by=current_user.name)
+    from app.services.response_cache import bump_commerce_caches
+    await bump_commerce_caches()
     await log_audit(
         module=AuditModule.expenses,
         action="create",
@@ -441,13 +447,15 @@ async def update_expense(
         await expense.set(update_data)
 
     refreshed = await Expense.get(expense_id)
-    # Re-post wallet movement when payment wallet or amount changes
-    money_keys = {"amount", "payment_method", "date", "category", "title"}
+    # Re-post wallet movement when payment wallet, status, or amount changes
+    money_keys = {"amount", "payment_method", "date", "category", "title", "payment_status"}
     if money_keys & set(update_data.keys()):
         from app.services.wallet_ledger import delete_reference, post_expense
         await delete_reference("expense", expense_id)
-        if refreshed:
+        if refreshed and getattr(refreshed, "payment_status", "paid") != "unpaid":
             await post_expense(refreshed, created_by=current_user.name)
+    from app.services.response_cache import bump_commerce_caches
+    await bump_commerce_caches()
 
     await log_audit(
         module=AuditModule.expenses,

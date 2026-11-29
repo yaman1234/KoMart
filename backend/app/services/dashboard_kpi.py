@@ -314,14 +314,20 @@ async def build_purchase_return_summary() -> dict[str, Any]:
 
 
 async def build_kpi_summary() -> dict[str, Any]:
+    from app.services.response_cache import get_cached, set_cached
+    from app.services.time_nepal import npt_day_start_utc, today_npt
+
+    cache_key = "dashboard:kpi_summary"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached
+
     settings = await get_store_settings()
-    today = date.today()
+    today = today_npt()
     fy_start_d = current_fiscal_year_start(settings, today)
     fy_start = fiscal_year_start_datetime(settings, today)
     month_start_d = month_start_date(today)
-    month_start = datetime(
-        month_start_d.year, month_start_d.month, month_start_d.day, tzinfo=timezone.utc
-    )
+    month_start = npt_day_start_utc(month_start_d)
     day_start, day_end = day_bounds(today)
     today_str = today.isoformat()
     month_str = month_start_d.isoformat()
@@ -357,7 +363,7 @@ async def build_kpi_summary() -> dict[str, Any]:
         _wallet_period_net(today_str, today_str),
     )
 
-    return {
+    result = {
         "fiscalYearStart": fy_str,
         "sales": {
             "fiscalYear": round(sales_fy, 2),
@@ -386,10 +392,14 @@ async def build_kpi_summary() -> dict[str, Any]:
             "dayNet": day_net,
         },
     }
+    await set_cached(cache_key, result, ttl_seconds=60)
+    return result
 
 
 async def build_day_wise_transactions() -> dict[str, float]:
-    today = date.today()
+    from app.services.time_nepal import today_npt
+
+    today = today_npt()
     day_start, day_end = day_bounds(today)
     today_str = today.isoformat()
     (
