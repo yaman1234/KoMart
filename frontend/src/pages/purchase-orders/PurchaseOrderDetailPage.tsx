@@ -86,6 +86,7 @@ import {
 } from '@/pages/purchase-orders/poTerminology';
 import { PoEntryFlowHelp } from '@/pages/purchase-orders/components/PoEntryFlowHelp';
 import { excelCellSx, noNumberSpinnerSx } from '@/pages/purchase-orders/inputStyles';
+import { EntityAuditLog } from '@/components/common/EntityAuditLog';
 
 type LastBuyInfo = {
   unitCost: number | null;
@@ -1521,6 +1522,7 @@ export function PurchaseOrderDetailPage() {
         onConfirm={() => void handleReceive()}
         onCancel={() => setReceiveConfirmOpen(false)}
       />
+         <EntityAuditLog entityId={po.id} module="purchase_orders" />
     </Box>
   );
 }
