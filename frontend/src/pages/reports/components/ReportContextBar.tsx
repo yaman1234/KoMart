@@ -20,11 +20,11 @@ export function ReportContextBar({
     <Paper
       elevation={0}
       sx={{
-        p: 2,
+        p: { xs: 1.5, sm: 2 },
         borderRadius: 2.5,
         border: '1px solid',
         borderColor: 'divider',
-        position: 'sticky',
+        position: { xs: 'static', md: 'sticky' },
         top: 0,
         zIndex: 8,
         bgcolor: 'background.paper',

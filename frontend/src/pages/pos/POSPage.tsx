@@ -33,7 +33,9 @@ import {
   ToggleButton,
   Chip,
   CircularProgress,
+  Drawer,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
 import SearchIcon from '@mui/icons-material/Search';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import AddIcon from '@mui/icons-material/Add';
@@ -609,6 +611,7 @@ export function POSPage() {
     setFilter('cartCollapsed', typeof v === 'function' ? v(cartCollapsed) : v);
   };
   const setSearch = (v: string) => setFilter('search', v);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [receipt, setReceipt] = useState<Transaction | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -960,11 +963,12 @@ export function POSPage() {
           flexDirection: 'column',
           minWidth: 0,
           minHeight: 0,
-          pr: { xs: 1.5, sm: 2 },
+          pr: { xs: 0, md: 2 },
+          pb: { xs: 9, md: 0 },
           overflow: 'hidden',
         }}
       >
-        <Paper sx={{ p: 2, mb: 2 }}>
+        <Paper sx={{ p: { xs: 1.25, sm: 2 }, mb: { xs: 1.25, sm: 2 } }}>
           {attendanceActive && attendanceToday && !attendanceToday.hasClockedIn && (
             <Alert
               severity={storeSettings?.attendanceConfig?.requireClockInForPos ? 'error' : 'warning'}
@@ -988,7 +992,7 @@ export function POSPage() {
                   Clock In Now
                 </Button>
               }
-              sx={{ mb: 1.5, borderRadius: 1.5, py: 0.5, alignItems: 'center' }}
+              sx={{ mb: 1.5, borderRadius: 1.5, py: 0.5, alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
             >
               {storeSettings?.attendanceConfig?.requireClockInForPos
                 ? 'Clock-In Required: Store policy requires clocking in before processing POS sales.'
@@ -1037,7 +1041,7 @@ export function POSPage() {
         </Paper>
 
         <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-          <FormControl size="small" sx={{ minWidth: 140 }}>
+          <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 4px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
             <InputLabel>Category</InputLabel>
             <Select
               value={categoryFilter}
@@ -1051,7 +1055,7 @@ export function POSPage() {
             </Select>
           </FormControl>
 
-          <FormControl size="small" sx={{ minWidth: 140 }}>
+          <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 4px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
             <InputLabel>Supplier</InputLabel>
             <Select
               value={supplierIdFilter}
@@ -1148,27 +1152,53 @@ export function POSPage() {
         </Box>
       </Box>
 
-      {/* ── Right: Cart Panel (collapsible, flush to right edge) ── */}
-      <Paper
-        elevation={2}
-        sx={(theme) => ({
-          width: cartCollapsed ? DRAWER_COLLAPSED : CART_EXPANDED_WIDTH,
-          flexShrink: 0,
-          minWidth: 0,
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          p: cartCollapsed ? 0.5 : { xs: 1.5, sm: 2 },
-          borderRadius: '12px 0 0 12px',
-          borderRight: 0,
-          alignSelf: 'stretch',
-          minHeight: 0,
-          maxHeight: '100%',
-          overflow: 'hidden',
-          transition: theme.transitions.create('width'),
-        })}
-      >
-        {cartCollapsed ? (
+      {/* ── Right: Cart Panel (desktop collapsible rail, mobile bottom bar + drawer) ── */}
+      {isMobile && (
+        <Paper
+          elevation={6}
+          sx={{
+            position: 'fixed',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            zIndex: (t) => t.zIndex.appBar,
+            px: 1.5,
+            py: 1,
+            borderRadius: '12px 12px 0 0',
+            borderTop: 1,
+            borderColor: 'divider',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+          }}
+        >
+          <Button
+            variant="outlined"
+            onClick={() => setMobileCartOpen(true)}
+            startIcon={
+              <Badge badgeContent={totalUnits} invisible={totalUnits === 0} sx={qtyBadgeSx}>
+                <ShoppingCartIcon fontSize="small" />
+              </Badge>
+            }
+            sx={{ flex: 1, justifyContent: 'flex-start', py: 1, fontWeight: 600, minWidth: 0 }}
+          >
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {totalUnits === 0 ? 'Cart Empty' : `${totalUnits} item${totalUnits === 1 ? '' : 's'} · ${formatCurrency(total)}`}
+            </Box>
+          </Button>
+          <Button
+            variant="contained"
+            disabled={items.length === 0 || isClockInBlocked}
+            onClick={openPaymentModal}
+            sx={{ py: 1, px: 2.5, fontWeight: 700, flexShrink: 0 }}
+          >
+            {isClockInBlocked ? 'Clock In' : 'Pay'}
+          </Button>
+        </Paper>
+      )}
+
+      {(() => {
+        const cartInner = (!isMobile && cartCollapsed) ? (
           <CollapsedCartRail
             totalUnits={totalUnits}
             total={total}
@@ -1215,9 +1245,13 @@ export function POSPage() {
               Clear
             </Button>
           )}
-          <Tooltip title="Collapse cart">
-            <IconButton size="small" onClick={() => setCartCollapsed(true)} sx={{ flexShrink: 0 }}>
-              <ChevronRightIcon fontSize="small" />
+          <Tooltip title={isMobile ? 'Close cart' : 'Collapse cart'}>
+            <IconButton
+              size="small"
+              onClick={() => (isMobile ? setMobileCartOpen(false) : setCartCollapsed(true))}
+              sx={{ flexShrink: 0 }}
+            >
+              {isMobile ? <CloseIcon fontSize="small" /> : <ChevronRightIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
         </Box>
@@ -1417,7 +1451,10 @@ export function POSPage() {
           variant="contained"
           size="large"
           disabled={items.length === 0 || isClockInBlocked}
-          onClick={openPaymentModal}
+          onClick={() => {
+            if (isMobile) setMobileCartOpen(false);
+            openPaymentModal();
+          }}
           sx={{ py: 1.5, fontSize: '1rem', fontWeight: 700 }}
         >
           {isClockInBlocked
@@ -1426,8 +1463,56 @@ export function POSPage() {
         </Button>
         </Box>
           </Box>
-        )}
-      </Paper>
+        );
+
+        if (isMobile) {
+          return (
+            <Drawer
+              anchor="right"
+              open={mobileCartOpen}
+              onClose={() => setMobileCartOpen(false)}
+              slotProps={{
+                paper: {
+                  sx: {
+                    width: '100vw',
+                    maxWidth: 420,
+                    p: 2,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                  },
+                },
+              }}
+            >
+              {cartInner}
+            </Drawer>
+          );
+        }
+
+        return (
+          <Paper
+            elevation={2}
+            sx={(theme) => ({
+              width: cartCollapsed ? DRAWER_COLLAPSED : CART_EXPANDED_WIDTH,
+              flexShrink: 0,
+              minWidth: 0,
+              boxSizing: 'border-box',
+              display: 'flex',
+              flexDirection: 'column',
+              p: cartCollapsed ? 0.5 : { xs: 1.5, sm: 2 },
+              borderRadius: '12px 0 0 12px',
+              borderRight: 0,
+              alignSelf: 'stretch',
+              minHeight: 0,
+              maxHeight: '100%',
+              overflow: 'hidden',
+              transition: theme.transitions.create('width'),
+            })}
+          >
+            {cartInner}
+          </Paper>
+        );
+      })()}
 
       {/* ── Payment modal (transitions to receipt on success) ─────────────── */}
       <PaymentModal

@@ -328,8 +328,8 @@ export function InventoryPage() {
 
       {pageView === 'stock' && (
         <>
-          <Box sx={{ mb: 2, display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-            <Box sx={{ flex: 1, minWidth: 200 }}>
+          <Box sx={{ mb: 2, display: 'flex', gap: { xs: 1.5, sm: 2 }, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Box sx={{ flex: { xs: '1 1 100%', md: '1 1 200px' }, minWidth: 0 }}>
               <SearchBar
                 value={search}
                 onChange={(v) => { setFilter('search', v); }}
@@ -342,7 +342,7 @@ export function InventoryPage() {
               value={supplierId}
               onChange={(e) => { setFilter('supplierId', e.target.value); }}
               size="small"
-              sx={{ minWidth: 200 }}
+              sx={{ flex: { xs: '1 1 calc(50% - 6px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 180 } }}
             >
               <MenuItem value="">All Suppliers</MenuItem>
               {suppliers.map((s) => (
@@ -355,7 +355,7 @@ export function InventoryPage() {
               value={category}
               onChange={(e) => { setFilter('category', e.target.value); }}
               size="small"
-              sx={{ minWidth: 180 }}
+              sx={{ flex: { xs: '1 1 calc(50% - 6px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 170 } }}
             >
               <MenuItem value="">All Categories</MenuItem>
               {categoryOptions.map((c) => (
@@ -369,6 +369,7 @@ export function InventoryPage() {
               onChange={(_, v: StockFilter | null) => {
                 if (v) handleStockFilter(v);
               }}
+              sx={{ flexWrap: 'wrap', maxWidth: '100%' }}
             >
               {STOCK_FILTERS.map((f) => (
                 <ToggleButton key={f} value={f}>

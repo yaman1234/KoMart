@@ -283,11 +283,12 @@ export function PaymentModal({
       slotProps={{
         paper: {
           sx: {
-            width: '90vw',
-            maxWidth: '90vw',
-            height: '90vh',
-            maxHeight: '90vh',
-            m: 1,
+            width: { xs: '100vw', md: '90vw' },
+            maxWidth: { xs: '100vw', md: '90vw' },
+            height: { xs: '100dvh', md: '90vh' },
+            maxHeight: { xs: '100dvh', md: '90vh' },
+            m: { xs: 0, md: 1 },
+            borderRadius: { xs: 0, md: 3 },
             display: 'flex',
             flexDirection: 'column',
           },
@@ -352,7 +353,8 @@ export function PaymentModal({
                 border: '1px solid',
                 borderColor: 'divider',
                 borderRadius: 1.5,
-                overflow: 'hidden',
+                overflowX: 'auto',
+                overflowY: 'hidden',
                 flex: 1,
                 display: 'flex',
                 flexDirection: 'column',

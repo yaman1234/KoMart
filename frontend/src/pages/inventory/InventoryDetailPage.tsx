@@ -213,7 +213,7 @@ export function InventoryDetailPage() {
         </Grid>
       </Paper>
 
-      <Tabs value={tab} onChange={(_, v: DetailTab) => setTab(v)} sx={{ mb: 2 }}>
+      <Tabs value={tab} onChange={(_, v: DetailTab) => setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ mb: 2 }}>
         <Tab value="batches" label={`Batches (${item.batches.length})`} />
         <Tab value="ledger" label="Movement Ledger" />
         <Tab value="purchaseHistory" label="Purchase price history" />
