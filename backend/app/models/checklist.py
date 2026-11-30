@@ -37,6 +37,9 @@ class ChecklistTemplate(Document):
     description: Optional[str] = None
     category: ChecklistCategory = ChecklistCategory.opening
     target_role: TargetRole = TargetRole.cashier
+    assigned_to_user_id: Optional[str] = None
+    assigned_to_user_name: Optional[str] = None
+    requires_manager_verification: bool = False
 
     # Specific shift or general
     shift_id: Optional[str] = None  # None = applies to any shift
@@ -70,6 +73,19 @@ class ChecklistStatus(str, Enum):
     overdue = "overdue"
 
 
+class TaskType(str, Enum):
+    daily_routine = "daily_routine"
+    quick_task = "quick_task"
+    multi_day = "multi_day"
+
+
+class VerificationStatus(str, Enum):
+    not_required = "not_required"
+    pending = "pending"
+    verified = "verified"
+    rejected = "rejected"
+
+
 class DailyChecklistItem(BaseModel):
     id: str
     title: str
@@ -95,6 +111,10 @@ class DailyChecklist(Document):
     description: Optional[str] = None
     category: ChecklistCategory = ChecklistCategory.opening
     date: Indexed(str)  # YYYY-MM-DD
+    task_type: TaskType = TaskType.daily_routine
+    start_date: Optional[str] = None  # YYYY-MM-DD
+    due_date: Optional[str] = None  # YYYY-MM-DD
+    carry_over: bool = False
 
     # Assignment
     target_role: TargetRole = TargetRole.cashier
@@ -116,9 +136,13 @@ class DailyChecklist(Document):
 
     # Manager Verification / Sign-Off
     requires_manager_verification: bool = False
+    verification_status: VerificationStatus = VerificationStatus.not_required
     verified_by_user_id: Optional[str] = None
     verified_by_name: Optional[str] = None
     verified_at: Optional[datetime] = None
+    rejected_by_user_id: Optional[str] = None
+    rejected_by_name: Optional[str] = None
+    rejected_at: Optional[datetime] = None
     manager_remarks: Optional[str] = None
 
     completed_at: Optional[datetime] = None
@@ -131,5 +155,7 @@ class DailyChecklist(Document):
             IndexModel([("date", ASCENDING), ("target_role", ASCENDING)]),
             IndexModel([("date", ASCENDING), ("assigned_to_user_id", ASCENDING)]),
             IndexModel([("date", ASCENDING), ("status", ASCENDING)]),
+            IndexModel([("due_date", ASCENDING), ("status", ASCENDING)]),
+            IndexModel([("start_date", ASCENDING), ("due_date", ASCENDING)]),
             IndexModel([("date", DESCENDING)]),
         ]

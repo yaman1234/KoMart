@@ -1,11 +1,13 @@
 from pydantic import BaseModel, Field
-from typing import Optional, List
+from typing import Optional, List, Literal
 from datetime import datetime
 
 from app.models.checklist import (
     ChecklistCategory,
     TargetRole,
     ChecklistStatus,
+    TaskType,
+    VerificationStatus,
 )
 
 
@@ -25,6 +27,8 @@ class ChecklistTemplateCreate(BaseModel):
     description: Optional[str] = None
     category: ChecklistCategory = ChecklistCategory.opening
     target_role: TargetRole = TargetRole.cashier
+    assigned_to_user_id: Optional[str] = None
+    requires_manager_verification: bool = False
     shift_id: Optional[str] = None
     shift_name: Optional[str] = None
     items: List[TemplateItemSchema] = Field(default_factory=list)
@@ -38,6 +42,8 @@ class ChecklistTemplateUpdate(BaseModel):
     description: Optional[str] = None
     category: Optional[ChecklistCategory] = None
     target_role: Optional[TargetRole] = None
+    assigned_to_user_id: Optional[str] = None
+    requires_manager_verification: Optional[bool] = None
     shift_id: Optional[str] = None
     shift_name: Optional[str] = None
     items: Optional[List[TemplateItemSchema]] = None
@@ -52,6 +58,9 @@ class ChecklistTemplateResponse(BaseModel):
     description: Optional[str] = None
     category: ChecklistCategory
     target_role: TargetRole
+    assigned_to_user_id: Optional[str] = None
+    assigned_to_user_name: Optional[str] = None
+    requires_manager_verification: bool = False
     shift_id: Optional[str] = None
     shift_name: Optional[str] = None
     items: List[TemplateItemSchema]
@@ -86,6 +95,11 @@ class DailyChecklistResponse(BaseModel):
     description: Optional[str] = None
     category: ChecklistCategory
     date: str
+    task_type: TaskType = TaskType.daily_routine
+    start_date: Optional[str] = None
+    due_date: Optional[str] = None
+    carry_over: bool = False
+    is_overdue: bool = False
     target_role: TargetRole
     assigned_to_user_id: Optional[str] = None
     assigned_to_user_name: Optional[str] = None
@@ -99,9 +113,13 @@ class DailyChecklistResponse(BaseModel):
     completion_rate: float
     status: ChecklistStatus
     requires_manager_verification: bool = False
+    verification_status: VerificationStatus = VerificationStatus.not_required
     verified_by_user_id: Optional[str] = None
     verified_by_name: Optional[str] = None
     verified_at: Optional[datetime] = None
+    rejected_by_user_id: Optional[str] = None
+    rejected_by_name: Optional[str] = None
+    rejected_at: Optional[datetime] = None
     manager_remarks: Optional[str] = None
     completed_at: Optional[datetime] = None
     created_at: datetime
@@ -121,8 +139,29 @@ class DailyChecklistCreate(BaseModel):
     target_role: TargetRole = TargetRole.cashier
     assigned_to_user_id: Optional[str] = None
     shift_id: Optional[str] = None
+    task_type: TaskType = TaskType.quick_task
+    start_date: Optional[str] = None
+    due_date: Optional[str] = None
+    carry_over: bool = False
+    requires_manager_verification: bool = False
     items: List[TemplateItemSchema] = Field(default_factory=list)
 
 
 class ChecklistVerifyRequest(BaseModel):
+    action: Literal["approve", "reject"] = "approve"
     remarks: Optional[str] = None
+    force_override: bool = False
+
+
+class ChecklistHistorySummary(BaseModel):
+    total_checklists: int
+    completed_checklists: int
+    overdue_checklists: int
+    verified_checklists: int
+    rejected_checklists: int
+    average_completion_rate: float
+
+
+class ChecklistHistoryResponse(BaseModel):
+    summary: ChecklistHistorySummary
+    items: List[DailyChecklistResponse]
