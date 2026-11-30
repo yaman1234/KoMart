@@ -91,6 +91,6 @@ export function useInfiniteProducts(
     getNextPageParam: (last) =>
       (last.page < last.totalPages ? last.page + 1 : undefined),
     enabled: options?.enabled ?? true,
-    staleTime: STALE_TIME.realtime,
+    staleTime: STALE_TIME.standard,
   });
 }

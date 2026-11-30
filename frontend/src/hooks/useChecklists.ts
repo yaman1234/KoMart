@@ -9,13 +9,16 @@ import type {
   ChecklistTemplateUpdateRequest,
 } from '@/types';
 
-export function useMyTodayChecklists(enabled = true) {
+export function useMyTodayChecklists(
+  enabled = true,
+  refetchInterval: number | false = false,
+) {
   return useQuery({
     queryKey: QUERY_KEYS.checklistsMyToday,
     queryFn: () => checklistService.getMyTodayChecklists(),
     enabled,
     staleTime: STALE_TIME.standard,
-    refetchInterval: 300000,
+    refetchInterval,
   });
 }
 

@@ -341,8 +341,8 @@ async def aggregate_expense_total_since(date_gte: str) -> float:
     return float(rows[0]["total"]) if rows else 0.0
 
 
-async def aggregate_operating_expense_total_since(date_gte: str) -> float:
-    """Sum expenses since date, excluding setup / investment costs and PO supplier payments."""
+async def aggregate_expense_summary_since(date_gte: str) -> tuple[float, float]:
+    """Return (total_expenses, operating_expenses) since date_gte in a single pass."""
     from app.services.expense_helpers import SETUP_INVESTMENT_MATCH, PO_PAYMENT_MATCH
 
     pipeline = [
@@ -358,11 +358,17 @@ async def aggregate_operating_expense_total_since(date_gte: str) -> float:
     ]
     rows = await Expense.aggregate(pipeline).to_list()
     if not rows:
-        return 0.0
+        return 0.0, 0.0
     tot = float(rows[0]["total"] or 0)
     setup = float(rows[0]["setup"] or 0)
     po = float(rows[0]["po_paid"] or 0)
-    return max(0.0, tot - setup - po)
+    return tot, max(0.0, tot - setup - po)
+
+
+async def aggregate_operating_expense_total_since(date_gte: str) -> float:
+    """Sum expenses since date, excluding setup / investment costs and PO supplier payments."""
+    _, operating = await aggregate_expense_summary_since(date_gte)
+    return operating
 
 
 async def aggregate_sold_product_ids(since: datetime) -> set[str]:
@@ -406,29 +412,47 @@ def days_until(expiry: str) -> int:
     return (expiry_date - today_npt()).days
 
 
-async def aggregate_inventory_by_category() -> list[dict[str, Any]]:
-    """Category inventory valuation reconciled with FEFO batch acquisition cost."""
-    products = await Product.find(Product.is_active == True).to_list()  # noqa: E712
-    product_ids = [str(p.id) for p in products]
-    stock_map = await get_current_stock_batch(product_ids)
+async def aggregate_inventory_summary_and_categories() -> tuple[dict[str, float | int], list[dict[str, Any]]]:
+    """Compute inventory summary stats and category breakdown in a single pass."""
+    import asyncio
 
-    batch_pipeline = [
-        {"$match": {"quantity": {"$gt": 0}}},
-        {
-            "$group": {
-                "_id": "$product_id",
-                "batch_value": {"$sum": {"$multiply": ["$quantity", "$unit_cost"]}},
+    products, batch_rows = await asyncio.gather(
+        Product.get_motor_collection().find(
+            {"is_active": True},
+            {"_id": 1, "category": 1, "low_stock_threshold": 1, "cost_price": 1},
+        ).to_list(None),
+        InventoryBatch.aggregate([
+            {"$match": {"quantity": {"$gt": 0}}},
+            {
+                "$group": {
+                    "_id": "$product_id",
+                    "stock": {"$sum": "$quantity"},
+                    "batch_value": {"$sum": {"$multiply": ["$quantity", "$unit_cost"]}},
+                },
             },
-        },
-    ]
-    batch_rows = await InventoryBatch.aggregate(batch_pipeline).to_list()
-    batch_val_map = {row["_id"]: float(row["batch_value"]) for row in batch_rows}
+        ]).to_list(),
+    )
 
+    stock_map = {row["_id"]: int(row["stock"] or 0) for row in batch_rows}
+    batch_val_map = {row["_id"]: float(row["batch_value"] or 0.0) for row in batch_rows}
+    inventory_value = round(sum(batch_val_map.values()), 2)
+
+    total_products = len(products)
+    low_stock = 0
+    out_of_stock = 0
     by_category: dict[str, dict[str, Any]] = {}
+
     for product in products:
-        pid = str(product.id)
+        pid = str(product["_id"])
         stock = stock_map.get(pid, 0)
-        cat = product.category or "Uncategorized"
+        threshold = product.get("low_stock_threshold")
+        status = classify_on_hand_stock(stock, 5 if threshold is None else int(threshold))
+        if status == "out":
+            out_of_stock += 1
+        elif status == "low":
+            low_stock += 1
+
+        cat = product.get("category") or "Uncategorized"
         entry = by_category.setdefault(cat, {
             "category": cat,
             "sku_count": 0,
@@ -437,13 +461,12 @@ async def aggregate_inventory_by_category() -> list[dict[str, Any]]:
         })
         entry["sku_count"] += 1
         entry["total_stock"] += stock
-
         val = batch_val_map.get(pid, 0.0)
         if val <= 0 and stock > 0:
-            val = stock * product.cost_price
+            val = stock * float(product.get("cost_price") or 0.0)
         entry["stock_value"] += val
 
-    result = [
+    cat_result = [
         {
             "category": v["category"],
             "sku_count": v["sku_count"],
@@ -452,8 +475,20 @@ async def aggregate_inventory_by_category() -> list[dict[str, Any]]:
         }
         for v in by_category.values()
     ]
-    result.sort(key=lambda x: x["stock_value"], reverse=True)
-    return result
+    cat_result.sort(key=lambda x: x["stock_value"], reverse=True)
+    stats = {
+        "total_products": total_products,
+        "inventory_value": inventory_value,
+        "low_stock": low_stock,
+        "out_of_stock": out_of_stock,
+    }
+    return stats, cat_result
+
+
+async def aggregate_inventory_by_category() -> list[dict[str, Any]]:
+    """Category inventory valuation reconciled with FEFO batch acquisition cost."""
+    _, cat_result = await aggregate_inventory_summary_and_categories()
+    return cat_result
 
 
 def fill_daily_revenue(

@@ -4,12 +4,13 @@ import { dashboardService } from '@/services';
 export { useNotifications } from './useNotifications';
 import { useDashboardStore } from '@/store';
 
-export function useDashboardStats() {
+export function useDashboardStats(enabled = true) {
   const dateRange = useDashboardStore((s) => s.dateRange);
 
   return useQuery({
     queryKey: QUERY_KEYS.dashboardStats(JSON.stringify(dateRange)),
     queryFn: () => dashboardService.getStats(dateRange),
+    enabled,
     staleTime: STALE_TIME.standard,
   });
 }
@@ -85,10 +86,11 @@ export function useTopProfitProducts(days = 30, limit = 6, enabled = true) {
   });
 }
 
-export function useTopSoldProducts(days = 30, limit = 6) {
+export function useTopSoldProducts(days = 30, limit = 6, enabled = true) {
   return useQuery({
     queryKey: [...QUERY_KEYS.dashboard, 'topSold', days, limit],
     queryFn: () => dashboardService.getTopSoldProducts(days, limit),
+    enabled,
     staleTime: STALE_TIME.reports,
   });
 }

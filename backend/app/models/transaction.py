@@ -91,6 +91,8 @@ class Transaction(Document):
         indexes = [
             IndexModel([("customer_id", ASCENDING), ("created_at", DESCENDING)]),
             IndexModel([("created_at", DESCENDING)]),
+            IndexModel([("status", ASCENDING), ("created_at", DESCENDING)]),
             IndexModel([("payment_method", ASCENDING), ("created_at", DESCENDING)]),
             IndexModel([("cashier_id", ASCENDING), ("created_at", DESCENDING)]),
+            IndexModel([("items.product_id", ASCENDING), ("created_at", DESCENDING)]),
         ]

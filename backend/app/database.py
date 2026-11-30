@@ -110,10 +110,11 @@ async def _run_startup_migrations() -> None:
     await _cleanup_system_default_checklists()
 
 
-async def init_db() -> None:
-    """Connect Motor + Beanie. Heavy migrations are skipped on Vercel cold starts."""
+async def init_db(*, sync_indexes: bool | None = None) -> None:
+    """Connect Motor + Beanie. Heavy migrations and index syncs are skipped on Vercel cold starts."""
     global _motor_client, _migrations_ran
     on_vercel = bool(os.getenv("VERCEL"))
+    should_sync_indexes = (not on_vercel) if sync_indexes is None else sync_indexes
     motor_kwargs: dict = {
         "serverSelectionTimeoutMS": 5_000,
         "connectTimeoutMS": 10_000,
@@ -130,48 +131,63 @@ async def init_db() -> None:
     client = _motor_client
     db = client[settings.mongo_db_name]
 
+    from app.services.store_settings import invalidate_store_settings_cache
+    invalidate_store_settings_cache()
+
     run_migrations = (not settings.skip_startup_migrations) and (not _migrations_ran)
     if run_migrations:
         await _drop_conflicting_indexes(db)
 
-    await init_beanie(
-        database=db,
-        document_models=[
-            User,
-            Product,
-            InventoryBatch,
-            StockAdjustment,
-            Supplier,
-            PurchaseOrder,
-            Customer,
-            Transaction,
-            Notification,
-            StoreSettings,
-            Expense,
-            ExpenseCategoryDoc,
-            Category,
-            Uom,
-            RefreshToken,
-            AuditLog,
-            DiscountRule,
-            DayClose,
-            PriceHistory,
-            WalletLedgerEntry,
-            CacheEntry,
-            CashCustody,
-            StockCount,
-            PurchasePriceHistory,
-            PurchaseReturn,
-            BankReconciliation,
-            CashReconciliation,
-            AttendanceRecord,
-            Shift,
-            ShiftAssignment,
-            LeaveRequest,
-            ChecklistTemplate,
-            DailyChecklist,
-        ],
-    )
+    from beanie.odm.utils.init import Initializer
+
+    orig_init_indexes = Initializer.init_indexes
+    if not should_sync_indexes:
+        async def _noop_init_indexes(self, cls, allow_index_dropping=False):
+            return None
+
+        Initializer.init_indexes = _noop_init_indexes  # type: ignore[method-assign]
+
+    try:
+        await init_beanie(
+            database=db,
+            document_models=[
+                User,
+                Product,
+                InventoryBatch,
+                StockAdjustment,
+                Supplier,
+                PurchaseOrder,
+                Customer,
+                Transaction,
+                Notification,
+                StoreSettings,
+                Expense,
+                ExpenseCategoryDoc,
+                Category,
+                Uom,
+                RefreshToken,
+                AuditLog,
+                DiscountRule,
+                DayClose,
+                PriceHistory,
+                WalletLedgerEntry,
+                CacheEntry,
+                CashCustody,
+                StockCount,
+                PurchasePriceHistory,
+                PurchaseReturn,
+                BankReconciliation,
+                CashReconciliation,
+                AttendanceRecord,
+                Shift,
+                ShiftAssignment,
+                LeaveRequest,
+                ChecklistTemplate,
+                DailyChecklist,
+            ],
+        )
+    finally:
+        Initializer.init_indexes = orig_init_indexes  # type: ignore[method-assign]
 
     if run_migrations:
         await _run_startup_migrations()

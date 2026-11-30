@@ -1,15 +1,35 @@
-"""Store settings helpers."""
+"""Store settings helpers with short-TTL in-memory cache."""
 
 from __future__ import annotations
 
+import time
+
 from app.models.settings import StoreSettings
+
+_SETTINGS_CACHE_TTL_SECONDS = 60.0
+_settings_cache: tuple[float, StoreSettings] | None = None
+
+
+def invalidate_store_settings_cache() -> None:
+    """Clear cached StoreSettings after updates or DB re-initialization."""
+    global _settings_cache
+    _settings_cache = None
 
 
 async def get_store_settings() -> StoreSettings:
+    global _settings_cache
+    now = time.monotonic()
+    if _settings_cache is not None:
+        expires_at, cached = _settings_cache
+        if expires_at > now:
+            return cached.model_copy(deep=True)
+        _settings_cache = None
+
     settings = await StoreSettings.find_one()
     if not settings:
         settings = StoreSettings()
         await settings.insert()
+    _settings_cache = (now + _SETTINGS_CACHE_TTL_SECONDS, settings.model_copy(deep=True))
     return settings
 
 

@@ -107,10 +107,11 @@ async def find_by_reference(reference_type: str, reference_id: str) -> list[Wall
 
 
 async def delete_reference(reference_type: str, reference_id: str) -> int:
-    entries = await find_by_reference(reference_type, reference_id)
-    for e in entries:
-        await e.delete()
-    return len(entries)
+    res = await WalletLedgerEntry.get_motor_collection().delete_many({
+        "reference_type": reference_type,
+        "reference_id": reference_id,
+    })
+    return int(res.deleted_count)
 
 
 def _has_active_post(entries: list[WalletLedgerEntry]) -> bool:
@@ -589,16 +590,23 @@ async def current_wallet_balance(wallet: Wallet | str, *, today: date | None = N
 
 
 async def all_balances(*, today: date | None = None) -> dict[str, float]:
+    import asyncio
     from app.services.time_nepal import today_npt
+
     today = today or today_npt()
-    cash_ledger = await current_wallet_balance(Wallet.cash, today=today)
-    with_staff = await open_custody_total()
+    cash_ledger, with_staff, cash_till, bank, esewa = await asyncio.gather(
+        current_wallet_balance(Wallet.cash, today=today),
+        open_custody_total(),
+        till_expected_cash(today=today),
+        current_wallet_balance(Wallet.bank, today=today),
+        current_wallet_balance(Wallet.esewa, today=today),
+    )
     return {
         "cash": round(cash_ledger + with_staff, 2),
-        "cash_till_expected": await till_expected_cash(today=today),
+        "cash_till_expected": cash_till,
         "cash_with_staff": with_staff,
-        "bank": await current_wallet_balance(Wallet.bank, today=today),
-        "esewa": await current_wallet_balance(Wallet.esewa, today=today),
+        "bank": bank,
+        "esewa": esewa,
         "as_of": today.isoformat(),
     }
 
