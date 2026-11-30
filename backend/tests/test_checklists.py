@@ -238,16 +238,52 @@ async def test_manager_overview_and_verify(client, manager_user):
     target = next(c for c in overview_list if c["id"] == str(d.id))
     target_id = target["id"]
 
-    # 2. Verify / sign-off on checklist
+    # 2. Cannot verify before mandatory items are completed
     res = await client.post(
         f"/api/v1/checklists/{target_id}/verify",
         headers=headers,
-        json={"remarks": "Verified opening routine by Shift Manager"},
+        json={"remarks": "Too early"},
+    )
+    assert res.status_code == 400
+
+    # 3. Complete mandatory item first
+    res = await client.patch(
+        f"/api/v1/checklists/{target_id}/items/item-m-1",
+        headers=headers,
+        json={"is_completed": True},
+    )
+    assert res.status_code == 200
+
+    # 4. Verify / sign-off on completed checklist
+    res = await client.post(
+        f"/api/v1/checklists/{target_id}/verify",
+        headers=headers,
+        json={"action": "approve", "remarks": "Verified opening routine by Shift Manager"},
     )
     assert res.status_code == 200
     verified = res.json()
     assert verified["verified_by_name"] == "Checklist Manager"
+    assert verified["verification_status"] == "verified"
     assert verified["manager_remarks"] == "Verified opening routine by Shift Manager"
+
+    # 5. Reject for rework requires remarks
+    res = await client.post(
+        f"/api/v1/checklists/{target_id}/verify",
+        headers=headers,
+        json={"action": "reject", "remarks": ""},
+    )
+    assert res.status_code == 400
+
+    res = await client.post(
+        f"/api/v1/checklists/{target_id}/verify",
+        headers=headers,
+        json={"action": "reject", "remarks": "Please recount vault"},
+    )
+    assert res.status_code == 200
+    rejected = res.json()
+    assert rejected["verification_status"] == "rejected"
+    assert rejected["rejected_by_name"] == "Checklist Manager"
+    assert rejected["status"] == "in_progress"
 
     await d.delete()
 
@@ -347,4 +383,137 @@ async def test_generate_daily_checklists(client, manager_user):
 
     await t.delete()
     await DailyChecklist.find(DailyChecklist.date == today_date).delete()
+
+
+@pytest.mark.asyncio
+async def test_past_date_overview_does_not_autogenerate(client, manager_user):
+    token = await get_token(client, manager_user.email, "mgrpass123")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    t = ChecklistTemplate(
+        title="Active Template Past Guard",
+        category=ChecklistCategory.opening,
+        target_role=TargetRole.cashier,
+        items=[],
+        is_active=True,
+        auto_generate_daily=True,
+        days_of_week=[0, 1, 2, 3, 4, 5, 6],
+        created_by=str(manager_user.id),
+        created_by_name=manager_user.name,
+    )
+    await t.insert()
+
+    past_date = "2020-01-01"
+    await DailyChecklist.find(DailyChecklist.date == past_date).delete()
+
+    res = await client.get(f"/api/v1/checklists/overview?date={past_date}", headers=headers)
+    assert res.status_code == 200
+    assert res.json() == []
+
+    await t.delete()
+
+
+@pytest.mark.asyncio
+async def test_second_template_and_manual_generation(client, manager_user):
+    token = await get_token(client, manager_user.email, "mgrpass123")
+    headers = {"Authorization": f"Bearer {token}"}
+    today_date = get_today_npt_date_str()
+    await DailyChecklist.find(DailyChecklist.date == today_date).delete()
+
+    t1 = ChecklistTemplate(
+        title="Opening Routine Gen Test",
+        category=ChecklistCategory.opening,
+        target_role=TargetRole.cashier,
+        items=[],
+        is_active=True,
+        auto_generate_daily=True,
+        days_of_week=[0, 1, 2, 3, 4, 5, 6],
+        created_by=str(manager_user.id),
+        created_by_name=manager_user.name,
+    )
+    await t1.insert()
+
+    res1 = await client.post("/api/v1/checklists/generate-daily", headers=headers)
+    assert res1.status_code == 200
+    assert any(c["template_id"] == str(t1.id) for c in res1.json())
+
+    # Second template with auto_generate_daily=False should still be generated on manual trigger
+    t2 = ChecklistTemplate(
+        title="Closing Routine Gen Test",
+        category=ChecklistCategory.closing,
+        target_role=TargetRole.cashier,
+        items=[],
+        is_active=True,
+        auto_generate_daily=False,
+        days_of_week=[0, 1, 2, 3, 4, 5, 6],
+        created_by=str(manager_user.id),
+        created_by_name=manager_user.name,
+    )
+    await t2.insert()
+
+    res2 = await client.post("/api/v1/checklists/generate-daily", headers=headers)
+    assert res2.status_code == 200
+    assert any(c["template_id"] == str(t2.id) for c in res2.json())
+
+    await t1.delete()
+    await t2.delete()
+    await DailyChecklist.find(DailyChecklist.date == today_date).delete()
+
+
+@pytest.mark.asyncio
+async def test_user_assignment_multiday_and_history(client, manager_user, cashier_user):
+    mgr_token = await get_token(client, manager_user.email, "mgrpass123")
+    mgr_headers = {"Authorization": f"Bearer {mgr_token}"}
+    cashier_token = await get_token(client, cashier_user.email, "cashierpass123")
+    cashier_headers = {"Authorization": f"Bearer {cashier_token}"}
+
+    today_date = get_today_npt_date_str()
+    await DailyChecklist.find(DailyChecklist.assigned_to_user_id == str(cashier_user.id)).delete()
+
+    # Create a multi-day task assigned specifically to cashier_user
+    res = await client.post(
+        "/api/v1/checklists",
+        headers=mgr_headers,
+        json={
+            "title": "Deep Clean Freezer",
+            "category": "hygiene_safety",
+            "target_role": "cashier",
+            "assigned_to_user_id": str(cashier_user.id),
+            "start_date": "2025-01-01",
+            "due_date": "2099-12-31",
+            "carry_over": True,
+            "requires_manager_verification": True,
+            "items": [{"id": "dc-1", "title": "Defrost & sanitize", "is_mandatory": True, "order": 1}],
+        },
+    )
+    assert res.status_code == 201
+    created = res.json()
+    assert created["assigned_to_user_name"] == "Checklist Cashier"
+    assert created["task_type"] == "multi_day"
+    assert created["requires_manager_verification"] is True
+
+    # Cashier sees it in my-today
+    my_res = await client.get("/api/v1/checklists/my-today", headers=cashier_headers)
+    assert my_res.status_code == 200
+    assert any(c["id"] == created["id"] for c in my_res.json())
+
+    # Manager filters overview by assigned_to_user_id
+    ov_res = await client.get(
+        f"/api/v1/checklists/overview?assigned_to_user_id={cashier_user.id}",
+        headers=mgr_headers,
+    )
+    assert ov_res.status_code == 200
+    assert any(c["id"] == created["id"] for c in ov_res.json())
+
+    # History endpoint returns summary + items
+    hist_res = await client.get(
+        f"/api/v1/checklists/history?start_date=2025-01-01&end_date={today_date}&assigned_to_user_id={cashier_user.id}",
+        headers=mgr_headers,
+    )
+    assert hist_res.status_code == 200
+    hist_data = hist_res.json()
+    assert hist_data["summary"]["total_checklists"] >= 1
+    assert any(c["id"] == created["id"] for c in hist_data["items"])
+
+    await DailyChecklist.find(DailyChecklist.assigned_to_user_id == str(cashier_user.id)).delete()
 

@@ -196,7 +196,8 @@ export function TopBarChecklistWidget() {
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  mb: 1,
+                  mb: 0.5,
+                  gap: 1,
                 }}
               >
                 <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
@@ -205,10 +206,48 @@ export function TopBarChecklistWidget() {
                 <Chip
                   size="small"
                   label={`${checklist.completedItemsCount}/${checklist.totalItemsCount}`}
-                  color={checklist.status === 'completed' ? 'success' : 'default'}
+                  color={
+                    checklist.status === 'completed'
+                      ? 'success'
+                      : checklist.isOverdue
+                        ? 'error'
+                        : 'default'
+                  }
                   sx={{ height: 20, fontSize: '0.7rem' }}
                 />
               </Box>
+
+              {(checklist.isOverdue ||
+                checklist.taskType === 'multi_day' ||
+                checklist.verificationStatus === 'rejected') && (
+                <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 1 }}>
+                  {checklist.isOverdue && (
+                    <Chip
+                      size="small"
+                      color="error"
+                      label={`Overdue (Due ${checklist.dueDate})`}
+                      sx={{ height: 18, fontSize: '0.65rem', fontWeight: 600 }}
+                    />
+                  )}
+                  {!checklist.isOverdue && checklist.taskType === 'multi_day' && checklist.dueDate && (
+                    <Chip
+                      size="small"
+                      color="info"
+                      variant="outlined"
+                      label={`Multi-Day • Due ${checklist.dueDate}`}
+                      sx={{ height: 18, fontSize: '0.65rem', fontWeight: 600 }}
+                    />
+                  )}
+                  {checklist.verificationStatus === 'rejected' && (
+                    <Chip
+                      size="small"
+                      color="warning"
+                      label="Rework Requested"
+                      sx={{ height: 18, fontSize: '0.65rem', fontWeight: 600 }}
+                    />
+                  )}
+                </Box>
+              )}
 
               {checklist.description && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>

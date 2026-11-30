@@ -28,7 +28,8 @@ import {
   Switch,
   Alert,
   CircularProgress,
-  Tooltip,
+  ToggleButton,
+  ToggleButtonGroup,
 } from '@mui/material';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import AssignmentTurnedInIcon from '@mui/icons-material/AssignmentTurnedIn';
@@ -37,17 +38,18 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import AddIcon from '@mui/icons-material/Add';
 import VerifiedIcon from '@mui/icons-material/Verified';
 import DeleteIcon from '@mui/icons-material/Delete';
-import EditIcon from '@mui/icons-material/Edit';
 import PlaylistAddIcon from '@mui/icons-material/PlaylistAdd';
-import SpeedIcon from '@mui/icons-material/Speed';
-import PendingActionsIcon from '@mui/icons-material/PendingActions';
-import PlayCircleFilledWhiteIcon from '@mui/icons-material/PlayCircleFilledWhite';
-import TodayIcon from '@mui/icons-material/Today';
+import HistoryIcon from '@mui/icons-material/History';
+import DateRangeIcon from '@mui/icons-material/DateRange';
+import PersonIcon from '@mui/icons-material/Person';
+import ReplayIcon from '@mui/icons-material/Replay';
 
 import {
   useMyTodayChecklists,
   useToggleChecklistItem,
   useChecklistsOverview,
+  useChecklistsHistory,
+  useAssignableStaff,
   useVerifyChecklist,
   useChecklistTemplates,
   useCreateChecklistTemplate,
@@ -59,6 +61,10 @@ import {
 } from '@/hooks/useChecklists';
 import { useAuthStore } from '@/store';
 import { showError, showSuccess } from '@/utils/toast';
+import { StoreMonitorTab } from '@/components/checklists/StoreMonitorTab';
+import { HistoryReportsTab } from '@/components/checklists/HistoryReportsTab';
+import { TemplatesTab } from '@/components/checklists/TemplatesTab';
+import type { OverviewFilters, HistoryFilters } from '@/services/checklistService';
 import type {
   DailyChecklist,
   DailyChecklistItem,
@@ -86,6 +92,16 @@ const DAYS_OF_WEEK = [
   { day: 6, label: 'Sun' },
 ];
 
+function getTodayIso(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(new Date());
+}
+
+function getIsoDaysAgo(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kathmandu' }).format(d);
+}
+
 export function ChecklistsPage() {
   const { user } = useAuthStore();
   const isManagerOrAdmin = user?.role === 'manager' || user?.role === 'admin';
@@ -94,7 +110,12 @@ export function ChecklistsPage() {
 
   // Filter states
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
-  const [overviewDate, setOverviewDate] = useState<string>('');
+  const [overviewFilters, setOverviewFilters] = useState<OverviewFilters>({ date: '' });
+  const [historyFilters, setHistoryFilters] = useState<HistoryFilters>({
+    startDate: getIsoDaysAgo(6),
+    endDate: getTodayIso(),
+  });
+  const [includeInactiveTemplates, setIncludeInactiveTemplates] = useState(false);
 
   // Inline input state for numeric fields in My Tasks
   const [taskInputs, setTaskInputs] = useState<Record<string, { numericInput?: number; notes?: string }>>({});
@@ -104,12 +125,20 @@ export function ChecklistsPage() {
   const toggleItemMutation = useToggleChecklistItem();
 
   const { data: overviewList = [], isLoading: loadingOverview } = useChecklistsOverview(
-    overviewDate || undefined,
+    overviewFilters,
     isManagerOrAdmin
   );
+  const { data: historyData, isLoading: loadingHistory } = useChecklistsHistory(
+    historyFilters,
+    isManagerOrAdmin && currentTab === 2
+  );
+  const { data: staffList = [] } = useAssignableStaff(isManagerOrAdmin);
   const verifyMutation = useVerifyChecklist();
 
-  const { data: templates = [], isLoading: loadingTemplates } = useChecklistTemplates(false, isManagerOrAdmin);
+  const { data: templates = [], isLoading: loadingTemplates } = useChecklistTemplates(
+    includeInactiveTemplates,
+    isManagerOrAdmin
+  );
   const createTemplateMutation = useCreateChecklistTemplate();
   const updateTemplateMutation = useUpdateChecklistTemplate();
   const deactivateTemplateMutation = useDeactivateChecklistTemplate();
@@ -117,18 +146,23 @@ export function ChecklistsPage() {
   const createDailyMutation = useCreateDailyChecklist();
   const generateDailyMutation = useGenerateDailyChecklists();
 
-  // Dialog states
+  // Verify / Reject Dialog state
   const [verifyDialogOpen, setVerifyDialogOpen] = useState(false);
   const [verifyingChecklist, setVerifyingChecklist] = useState<DailyChecklist | null>(null);
   const [verifyRemarks, setVerifyRemarks] = useState('');
+  const [forceOverride, setForceOverride] = useState(false);
 
+  // Template Modal state
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<ChecklistTemplate | null>(null);
   const [templateForm, setTemplateForm] = useState<{
     title: string;
     description: string;
     category: ChecklistCategory;
+    assignmentMode: 'role' | 'user';
     targetRole: TargetRole;
+    assignedToUserId: string;
+    requiresManagerVerification: boolean;
     autoGenerateDaily: boolean;
     daysOfWeek: number[];
     items: {
@@ -145,50 +179,61 @@ export function ChecklistsPage() {
     title: '',
     description: '',
     category: 'opening',
+    assignmentMode: 'role',
     targetRole: 'all',
+    assignedToUserId: '',
+    requiresManagerVerification: false,
     autoGenerateDaily: true,
     daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
     items: [{ id: 'item-1', title: '', isMandatory: true, order: 1 }],
   });
 
+  // Quick Task Modal state
   const [adHocModalOpen, setAdHocModalOpen] = useState(false);
-  const [adHocForm, setAdHocForm] = useState({
+  const [adHocForm, setAdHocForm] = useState<{
+    title: string;
+    description: string;
+    category: ChecklistCategory;
+    assignmentMode: 'role' | 'user';
+    targetRole: TargetRole;
+    assignedToUserId: string;
+    validityMode: 'today' | 'multi_day';
+    startDate: string;
+    dueDate: string;
+    carryOver: boolean;
+    requiresManagerVerification: boolean;
+    items: { id: string; title: string; isMandatory: boolean; order: number }[];
+  }>({
     title: '',
     description: '',
-    category: 'general' as ChecklistCategory,
-    targetRole: 'cashier' as TargetRole,
+    category: 'general',
+    assignmentMode: 'role',
+    targetRole: 'cashier',
+    assignedToUserId: '',
+    validityMode: 'today',
+    startDate: getTodayIso(),
+    dueDate: getTodayIso(),
+    carryOver: false,
+    requiresManagerVerification: false,
     items: [{ id: 'task-1', title: '', isMandatory: true, order: 1 }],
   });
 
-  // Delete / Deactivate Confirmation Dialog State
+  // Delete Confirmation Dialog State
   const [deleteConfirm, setDeleteConfirm] = useState<{
     open: boolean;
     title: string;
     message: string;
+    confirmLabel: string;
     onConfirm: () => Promise<void>;
     loading?: boolean;
   }>({
     open: false,
     title: '',
     message: '',
-    onConfirm: async () => { },
+    confirmLabel: 'Delete',
+    onConfirm: async () => {},
     loading: false,
   });
-
-  // KPI calculations for Manager Overview
-  const overviewStats = useMemo(() => {
-    const list = Array.isArray(overviewList) ? overviewList : [];
-    const total = list.length;
-    const completed = list.filter((c) => c.status === 'completed').length;
-    const totalItems = list.reduce((acc, c) => acc + (c?.totalItemsCount || 0), 0);
-    const completedItems = list.reduce((acc, c) => acc + (c?.completedItemsCount || 0), 0);
-    const overallRate = totalItems > 0 ? Math.round((completedItems / totalItems) * 100) : 0;
-    const pendingVerification = list.filter(
-      (c) => c.status === 'completed' && !c.verifiedByUserId
-    ).length;
-
-    return { total, completed, overallRate, pendingVerification };
-  }, [overviewList]);
 
   // Handlers for item toggle
   const handleToggle = async (
@@ -203,7 +248,8 @@ export function ChecklistsPage() {
         itemId: item.id,
         data: {
           isCompleted: checked,
-          numericInput: currentInput.numericInput !== undefined ? currentInput.numericInput : item.numericInput,
+          numericInput:
+            currentInput.numericInput !== undefined ? currentInput.numericInput : item.numericInput,
           notes: currentInput.notes !== undefined ? currentInput.notes : item.notes,
         },
       });
@@ -215,24 +261,40 @@ export function ChecklistsPage() {
     }
   };
 
-  // Verification
+  // Verification / Rejection
   const handleOpenVerify = (checklist: DailyChecklist) => {
     setVerifyingChecklist(checklist);
-    setVerifyRemarks('');
+    setVerifyRemarks(checklist.managerRemarks || '');
+    setForceOverride(false);
     setVerifyDialogOpen(true);
   };
 
-  const handleConfirmVerify = async () => {
+  const handleConfirmVerify = async (action: 'approve' | 'reject') => {
     if (!verifyingChecklist) return;
+    if (action === 'reject' && !verifyRemarks.trim()) {
+      showError('Please provide remarks explaining what needs rework');
+      return;
+    }
     try {
       await verifyMutation.mutateAsync({
         checklistId: verifyingChecklist.id,
-        data: { remarks: verifyRemarks.trim() || undefined },
+        data: {
+          action,
+          remarks: verifyRemarks.trim() || undefined,
+          forceOverride: action === 'approve' ? forceOverride : false,
+        },
       });
-      showSuccess(`Checklist "${verifyingChecklist.title}" signed off`);
+      showSuccess(
+        action === 'approve'
+          ? `Checklist "${verifyingChecklist.title}" signed off`
+          : `Checklist "${verifyingChecklist.title}" sent back for rework`
+      );
       setVerifyDialogOpen(false);
-    } catch {
-      showError('Failed to sign off checklist');
+    } catch (err: unknown) {
+      const detail =
+        (err as { response?: { data?: { detail?: string } } })?.response?.data?.detail ||
+        'Failed to process verification';
+      showError(detail);
     }
   };
 
@@ -243,7 +305,10 @@ export function ChecklistsPage() {
       title: '',
       description: '',
       category: 'opening',
+      assignmentMode: 'role',
       targetRole: 'all',
+      assignedToUserId: '',
+      requiresManagerVerification: false,
       autoGenerateDaily: true,
       daysOfWeek: [0, 1, 2, 3, 4, 5, 6],
       items: [{ id: 'item-1', title: '', isMandatory: true, order: 1 }],
@@ -257,7 +322,10 @@ export function ChecklistsPage() {
       title: tpl.title,
       description: tpl.description || '',
       category: tpl.category,
+      assignmentMode: tpl.assignedToUserId ? 'user' : 'role',
       targetRole: tpl.targetRole,
+      assignedToUserId: tpl.assignedToUserId || '',
+      requiresManagerVerification: Boolean(tpl.requiresManagerVerification),
       autoGenerateDaily: tpl.autoGenerateDaily,
       daysOfWeek: tpl.daysOfWeek,
       items: tpl.items.map((i) => ({
@@ -279,11 +347,18 @@ export function ChecklistsPage() {
       showError('Template title is required');
       return;
     }
+    if (templateForm.assignmentMode === 'user' && !templateForm.assignedToUserId) {
+      showError('Please select a staff member');
+      return;
+    }
     const validItems = templateForm.items.filter((i) => i.title.trim() !== '');
     if (validItems.length === 0) {
       showError('Please add at least one task item');
       return;
     }
+
+    const assignedUserId =
+      templateForm.assignmentMode === 'user' ? templateForm.assignedToUserId : undefined;
 
     try {
       if (editingTemplate) {
@@ -294,6 +369,8 @@ export function ChecklistsPage() {
             description: templateForm.description.trim() || undefined,
             category: templateForm.category,
             targetRole: templateForm.targetRole,
+            assignedToUserId: assignedUserId ?? null,
+            requiresManagerVerification: templateForm.requiresManagerVerification,
             autoGenerateDaily: templateForm.autoGenerateDaily,
             daysOfWeek: templateForm.daysOfWeek,
             items: validItems,
@@ -306,6 +383,8 @@ export function ChecklistsPage() {
           description: templateForm.description.trim() || undefined,
           category: templateForm.category,
           targetRole: templateForm.targetRole,
+          assignedToUserId: assignedUserId,
+          requiresManagerVerification: templateForm.requiresManagerVerification,
           autoGenerateDaily: templateForm.autoGenerateDaily,
           daysOfWeek: templateForm.daysOfWeek,
           items: validItems,
@@ -318,11 +397,24 @@ export function ChecklistsPage() {
     }
   };
 
-  const handleDeactivateTemplate = (templateId: string, title: string) => {
+  const handleToggleTemplateActive = async (tpl: ChecklistTemplate) => {
+    try {
+      await updateTemplateMutation.mutateAsync({
+        templateId: tpl.id,
+        data: { isActive: !tpl.isActive },
+      });
+      showSuccess(tpl.isActive ? `Template "${tpl.title}" paused` : `Template "${tpl.title}" resumed`);
+    } catch {
+      showError('Failed to update template status');
+    }
+  };
+
+  const handleDeleteTemplate = (templateId: string, title: string) => {
     setDeleteConfirm({
       open: true,
       title: 'Delete Routine Template',
-      message: `Are you sure you want to permanently delete template "${title}"? This will also remove any tasks generated from it today.`,
+      message: `Are you sure you want to permanently delete template "${title}"? This will also remove any tasks generated from it today (past records are preserved).`,
+      confirmLabel: 'Delete',
       onConfirm: async () => {
         try {
           await deactivateTemplateMutation.mutateAsync(templateId);
@@ -338,7 +430,8 @@ export function ChecklistsPage() {
     setDeleteConfirm({
       open: true,
       title: 'Delete Checklist',
-      message: `Are you sure you want to delete "${title}" for today? This cannot be undone.`,
+      message: `Are you sure you want to delete "${title}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
       onConfirm: async () => {
         try {
           await deleteDailyMutation.mutateAsync(checklistId);
@@ -350,15 +443,39 @@ export function ChecklistsPage() {
     });
   };
 
+  const handleGenerateDaily = async () => {
+    try {
+      const result = await generateDailyMutation.mutateAsync({
+        date: overviewFilters.date || undefined,
+        includeManual: true,
+      });
+      if (result.generatedCount > 0) {
+        showSuccess(`Generated ${result.generatedCount} new checklist(s)`);
+      } else {
+        showSuccess('All active templates for this date are already generated');
+      }
+    } catch {
+      showError('Failed to generate daily checklists');
+    }
+  };
+
   // Ad-hoc create handler
   const handleSaveAdHoc = async () => {
     if (!adHocForm.title.trim()) {
       showError('Title is required');
       return;
     }
+    if (adHocForm.assignmentMode === 'user' && !adHocForm.assignedToUserId) {
+      showError('Please select a staff member');
+      return;
+    }
     const validItems = adHocForm.items.filter((i) => i.title.trim() !== '');
     if (validItems.length === 0) {
-      showError('Add at least one item');
+      showError('Add at least one task item');
+      return;
+    }
+    if (adHocForm.validityMode === 'multi_day' && adHocForm.dueDate < adHocForm.startDate) {
+      showError('Due date cannot be earlier than start date');
       return;
     }
 
@@ -368,12 +485,19 @@ export function ChecklistsPage() {
         description: adHocForm.description.trim() || undefined,
         category: adHocForm.category,
         targetRole: adHocForm.targetRole,
+        assignedToUserId:
+          adHocForm.assignmentMode === 'user' ? adHocForm.assignedToUserId : undefined,
+        taskType: adHocForm.validityMode === 'multi_day' ? 'multi_day' : 'quick_task',
+        startDate: adHocForm.validityMode === 'multi_day' ? adHocForm.startDate : undefined,
+        dueDate: adHocForm.validityMode === 'multi_day' ? adHocForm.dueDate : undefined,
+        carryOver: adHocForm.validityMode === 'multi_day' ? true : adHocForm.carryOver,
+        requiresManagerVerification: adHocForm.requiresManagerVerification,
         items: validItems,
       });
-      showSuccess('Quick task assigned successfully');
+      showSuccess('Task assigned successfully');
       setAdHocModalOpen(false);
     } catch {
-      showError('Failed to assign quick task');
+      showError('Failed to assign task');
     }
   };
 
@@ -397,6 +521,16 @@ export function ChecklistsPage() {
       pct: total > 0 ? Math.round((completed / total) * 100) : 0,
     };
   }, [myTodayList]);
+
+  const verifyHasIncompleteMandatory = Boolean(
+    verifyingChecklist?.items.some((i) => i.isMandatory && !i.isCompleted)
+  );
+  const verifyHasNoCompleted = Boolean(
+    verifyingChecklist &&
+      verifyingChecklist.totalItemsCount > 0 &&
+      verifyingChecklist.completedItemsCount === 0
+  );
+  const verifyNeedsOverride = verifyHasIncompleteMandatory || verifyHasNoCompleted;
 
   return (
     <Box sx={{ p: { xs: 2, md: 3 } }}>
@@ -426,7 +560,7 @@ export function ChecklistsPage() {
             )}
           </Box>
           <Typography variant="body2" color="text.secondary">
-            Daily routines, opening & closing procedures, and quality checks.
+            Daily routines, multi-day assignments, opening & closing procedures, and compliance reports.
           </Typography>
         </Box>
 
@@ -437,17 +571,25 @@ export function ChecklistsPage() {
               size="small"
               startIcon={<PlaylistAddIcon />}
               onClick={() => {
+                const today = getTodayIso();
                 setAdHocForm({
                   title: '',
                   description: '',
                   category: 'general',
+                  assignmentMode: 'role',
                   targetRole: 'cashier',
+                  assignedToUserId: '',
+                  validityMode: 'today',
+                  startDate: today,
+                  dueDate: today,
+                  carryOver: false,
+                  requiresManagerVerification: false,
                   items: [{ id: 'task-1', title: '', isMandatory: true, order: 1 }],
                 });
                 setAdHocModalOpen(true);
               }}
             >
-              Quick Task
+              Assign Task
             </Button>
             <Button
               variant="contained"
@@ -466,6 +608,8 @@ export function ChecklistsPage() {
         <Tabs
           value={currentTab}
           onChange={(_, val) => setCurrentTab(val)}
+          variant="scrollable"
+          scrollButtons="auto"
           sx={{ px: 2, minHeight: 48 }}
         >
           <Tab
@@ -484,6 +628,14 @@ export function ChecklistsPage() {
           )}
           {isManagerOrAdmin && (
             <Tab
+              icon={<HistoryIcon fontSize="small" />}
+              iconPosition="start"
+              label="History & Reports"
+              sx={{ fontWeight: 600, textTransform: 'none' }}
+            />
+          )}
+          {isManagerOrAdmin && (
+            <Tab
               icon={<PlaylistAddIcon fontSize="small" />}
               iconPosition="start"
               label="Templates"
@@ -493,10 +645,9 @@ export function ChecklistsPage() {
         </Tabs>
       </Paper>
 
-      {/* ── TAB 0: MY TASKS (STAFF & MANAGERS) ─────────────────────────────────── */}
+      {/* ── TAB 0: MY TASKS ────────────────────────────────────────────────────── */}
       {currentTab === 0 && (
         <Box>
-          {/* Category Filter Pills */}
           <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 3 }}>
             <Chip
               label="All"
@@ -542,37 +693,65 @@ export function ChecklistsPage() {
                       height: '100%',
                       display: 'flex',
                       flexDirection: 'column',
-                      transition: 'border-color 0.2s',
-                      borderColor: checklist.status === 'completed' ? 'success.light' : 'divider',
+                      borderColor: checklist.isOverdue
+                        ? 'error.main'
+                        : checklist.status === 'completed'
+                          ? 'success.light'
+                          : 'divider',
                     }}
                   >
                     <CardContent sx={{ flex: 1, pb: 2 }}>
-                      {/* Header */}
                       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
                         <Box>
                           <Typography variant="subtitle1" sx={{ fontWeight: 700, lineHeight: 1.3 }}>
                             {checklist.title}
                           </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {CATEGORY_LABELS[checklist.category] || checklist.category}
-                            {checklist.shiftName ? ` • ${checklist.shiftName}` : ''}
-                          </Typography>
+                          <Box sx={{ display: 'flex', gap: 0.75, flexWrap: 'wrap', alignItems: 'center', mt: 0.5 }}>
+                            <Typography variant="caption" color="text.secondary">
+                              {CATEGORY_LABELS[checklist.category] || checklist.category}
+                              {checklist.shiftName ? ` • ${checklist.shiftName}` : ''}
+                            </Typography>
+                            {checklist.assignedToUserName && (
+                              <Chip
+                                size="small"
+                                icon={<PersonIcon sx={{ fontSize: '0.75rem !important' }} />}
+                                label="Assigned to you"
+                                color="primary"
+                                variant="outlined"
+                                sx={{ height: 18, fontSize: '0.68rem' }}
+                              />
+                            )}
+                            {checklist.taskType === 'multi_day' && checklist.dueDate && (
+                              <Chip
+                                size="small"
+                                icon={<DateRangeIcon sx={{ fontSize: '0.75rem !important' }} />}
+                                label={`Due ${checklist.dueDate}`}
+                                color={checklist.isOverdue ? 'error' : 'info'}
+                                variant="outlined"
+                                sx={{ height: 18, fontSize: '0.68rem' }}
+                              />
+                            )}
+                          </Box>
                         </Box>
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
                           <Chip
                             label={
-                              checklist.status === 'completed'
-                                ? 'Completed'
-                                : checklist.status === 'in_progress'
-                                  ? 'In Progress'
-                                  : 'Pending'
+                              checklist.isOverdue
+                                ? 'Overdue'
+                                : checklist.status === 'completed'
+                                  ? 'Completed'
+                                  : checklist.status === 'in_progress'
+                                    ? 'In Progress'
+                                    : 'Pending'
                             }
                             color={
-                              checklist.status === 'completed'
-                                ? 'success'
-                                : checklist.status === 'in_progress'
-                                  ? 'primary'
-                                  : 'default'
+                              checklist.isOverdue
+                                ? 'error'
+                                : checklist.status === 'completed'
+                                  ? 'success'
+                                  : checklist.status === 'in_progress'
+                                    ? 'primary'
+                                    : 'default'
                             }
                             size="small"
                             sx={{ fontWeight: 600 }}
@@ -582,7 +761,7 @@ export function ChecklistsPage() {
                               size="small"
                               color="error"
                               onClick={() => handleDeleteDailyChecklist(checklist.id, checklist.title)}
-                              title="Delete this checklist for today"
+                              title="Delete this checklist"
                             >
                               <DeleteIcon fontSize="small" />
                             </IconButton>
@@ -590,13 +769,23 @@ export function ChecklistsPage() {
                         </Box>
                       </Box>
 
+                      {checklist.verificationStatus === 'rejected' && (
+                        <Alert severity="warning" icon={<ReplayIcon fontSize="small" />} sx={{ mb: 1.5, py: 0.5 }}>
+                          <Typography variant="caption" sx={{ fontWeight: 600, display: 'block' }}>
+                            Rework requested by {checklist.rejectedByName || 'Manager'}
+                          </Typography>
+                          {checklist.managerRemarks && (
+                            <Typography variant="caption">"{checklist.managerRemarks}"</Typography>
+                          )}
+                        </Alert>
+                      )}
+
                       {checklist.description && (
                         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
                           {checklist.description}
                         </Typography>
                       )}
 
-                      {/* Progress Bar */}
                       <Box sx={{ mb: 2, mt: 1 }}>
                         <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
                           <Typography variant="caption" sx={{ fontWeight: 600 }}>
@@ -609,14 +798,19 @@ export function ChecklistsPage() {
                         <LinearProgress
                           variant="determinate"
                           value={checklist.completionRate}
-                          color={checklist.status === 'completed' ? 'success' : 'primary'}
+                          color={
+                            checklist.isOverdue
+                              ? 'error'
+                              : checklist.status === 'completed'
+                                ? 'success'
+                                : 'primary'
+                          }
                           sx={{ height: 6, borderRadius: 3 }}
                         />
                       </Box>
 
                       <Divider sx={{ my: 1.5 }} />
 
-                      {/* Task Items */}
                       <List dense disablePadding>
                         {checklist.items.map((item) => {
                           const hasUnit = Boolean(item.numericUnit);
@@ -684,7 +878,6 @@ export function ChecklistsPage() {
                                   />
                                 </Box>
 
-                                {/* Inline Numeric Input if item requires numeric value (e.g. Temp or Float) */}
                                 {hasUnit && !item.isCompleted && (
                                   <Box sx={{ ml: 1, display: 'flex', alignItems: 'center', gap: 0.5 }}>
                                     <TextField
@@ -701,12 +894,7 @@ export function ChecklistsPage() {
                                       }}
                                       slotProps={{
                                         input: {
-                                          sx: {
-                                            height: 28,
-                                            width: 80,
-                                            fontSize: '0.8rem',
-                                            px: 1,
-                                          },
+                                          sx: { height: 28, width: 80, fontSize: '0.8rem', px: 1 },
                                         },
                                       }}
                                     />
@@ -717,7 +905,6 @@ export function ChecklistsPage() {
                                 )}
                               </Box>
 
-                              {/* Completed info banner */}
                               {item.isCompleted && (
                                 <Box sx={{ pl: 4.5, pt: 0.25, display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
                                   {item.completedByName && (
@@ -725,7 +912,7 @@ export function ChecklistsPage() {
                                       Done by: <strong>{item.completedByName}</strong>
                                     </Typography>
                                   )}
-                                  {item.numericInput !== undefined && item.numericUnit && (
+                                  {item.numericInput !== undefined && item.numericInput !== null && item.numericUnit && (
                                     <Typography variant="caption" color="primary.main" sx={{ fontWeight: 600 }}>
                                       Recorded: {item.numericInput} {item.numericUnit}
                                     </Typography>
@@ -742,7 +929,6 @@ export function ChecklistsPage() {
                         })}
                       </List>
 
-                      {/* Manager Verification Notice */}
                       {checklist.verifiedByName && (
                         <Box
                           sx={{
@@ -779,322 +965,112 @@ export function ChecklistsPage() {
         </Box>
       )}
 
-      {/* ── TAB 1: STORE OPERATIONS MONITOR (SUPERVISORS & MANAGERS) ─────────── */}
+      {/* ── TAB 1: STORE MONITOR ───────────────────────────────────────────────── */}
       {currentTab === 1 && isManagerOrAdmin && (
-        <Box>
-          {/* KPI Summary Cards */}
-          <Grid container spacing={2} sx={{ mb: 3 }}>
-            <Grid size={{ xs: 6, sm: 3 }}>
-              <Card variant="outlined" sx={{ p: 2, borderRadius: 2.5, textAlign: 'center' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 0.5 }}>
-                  <AssignmentTurnedInIcon color="action" fontSize="small" />
-                </Box>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                  Active Routines
-                </Typography>
-                <Typography variant="h5" sx={{ fontWeight: 800, mt: 0.5 }}>
-                  {overviewStats.total}
-                </Typography>
-              </Card>
-            </Grid>
-            <Grid size={{ xs: 6, sm: 3 }}>
-              <Card variant="outlined" sx={{ p: 2, borderRadius: 2.5, textAlign: 'center' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 0.5 }}>
-                  <CheckCircleIcon color="success" fontSize="small" />
-                </Box>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                  Fully Done
-                </Typography>
-                <Typography variant="h5" color="success.main" sx={{ fontWeight: 800, mt: 0.5 }}>
-                  {overviewStats.completed}
-                </Typography>
-              </Card>
-            </Grid>
-            <Grid size={{ xs: 6, sm: 3 }}>
-              <Card variant="outlined" sx={{ p: 2, borderRadius: 2.5, textAlign: 'center' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 0.5 }}>
-                  <SpeedIcon color="primary" fontSize="small" />
-                </Box>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                  Store Progress
-                </Typography>
-                <Typography variant="h5" color="primary.main" sx={{ fontWeight: 800, mt: 0.5 }}>
-                  {overviewStats.overallRate}%
-                </Typography>
-              </Card>
-            </Grid>
-            <Grid size={{ xs: 6, sm: 3 }}>
-              <Card variant="outlined" sx={{ p: 2, borderRadius: 2.5, textAlign: 'center' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'center', mb: 0.5 }}>
-                  <PendingActionsIcon color="warning" fontSize="small" />
-                </Box>
-                <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                  Awaiting Sign-Off
-                </Typography>
-                <Typography variant="h5" color="warning.main" sx={{ fontWeight: 800, mt: 0.5 }}>
-                  {overviewStats.pendingVerification}
-                </Typography>
-              </Card>
-            </Grid>
-          </Grid>
-
-          {/* Date Filter & Generation Control */}
-          <Paper variant="outlined" sx={{ p: 2, mb: 3, borderRadius: 2.5 }}>
-            <Box
-              sx={{
-                display: 'flex',
-                flexDirection: { xs: 'column', sm: 'row' },
-                justifyContent: 'space-between',
-                alignItems: { xs: 'stretch', sm: 'center' },
-                gap: 2,
-              }}
-            >
-              <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
-                <TextField
-                  type="date"
-                  size="small"
-                  label="Audit Date"
-                  value={overviewDate}
-                  onChange={(e) => setOverviewDate(e.target.value)}
-                  slotProps={{ inputLabel: { shrink: true } }}
-                  sx={{ width: 180 }}
-                />
-                {overviewDate && (
-                  <Button
-                    size="small"
-                    startIcon={<TodayIcon />}
-                    onClick={() => setOverviewDate('')}
-                  >
-                    Reset to Today
-                  </Button>
-                )}
-              </Box>
-
-              <Tooltip title="Auto-generates today's checklist instances from active templates if not already created">
-                <Button
-                  variant="outlined"
-                  size="small"
-                  startIcon={<PlayCircleFilledWhiteIcon />}
-                  disabled={generateDailyMutation.isPending}
-                  onClick={async () => {
-                    try {
-                      await generateDailyMutation.mutateAsync(overviewDate || undefined);
-                      showSuccess('Daily checklists generated successfully');
-                    } catch {
-                      showError('Failed to generate daily checklists');
-                    }
-                  }}
-                >
-                  {generateDailyMutation.isPending ? 'Generating...' : "Generate Today's Checklists"}
-                </Button>
-              </Tooltip>
-            </Box>
-          </Paper>
-
-          {/* Overview List */}
-          {loadingOverview ? (
-            <LinearProgress />
-          ) : overviewList.length === 0 ? (
-            <Alert severity="info" sx={{ borderRadius: 2 }}>
-              No checklist activity found for this date. Click "Generate Today's Checklists" to load daily tasks from active templates.
-            </Alert>
-          ) : (
-            <Grid container spacing={2.5}>
-              {overviewList.map((c) => (
-                <Grid size={{ xs: 12, md: 6 }} key={c.id}>
-                  <Card
-                    variant="outlined"
-                    sx={{
-                      borderRadius: 2.5,
-                      borderLeft: '4px solid',
-                      borderLeftColor:
-                        c.status === 'completed'
-                          ? c.verifiedByName
-                            ? 'success.main'
-                            : 'warning.main'
-                          : 'primary.main',
-                    }}
-                  >
-                    <CardContent sx={{ pb: 2 }}>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                        <Box>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                            {c.title}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            Role: <strong>{c.targetRole}</strong> • Category:{' '}
-                            <strong>{CATEGORY_LABELS[c.category] || c.category}</strong>
-                            {c.assignedToUserName && ` • Assigned to: ${c.assignedToUserName}`}
-                          </Typography>
-                        </Box>
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                          <Chip
-                            size="small"
-                            label={c.status}
-                            color={c.status === 'completed' ? 'success' : 'default'}
-                            sx={{ textTransform: 'capitalize', fontWeight: 600 }}
-                          />
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => handleDeleteDailyChecklist(c.id, c.title)}
-                            title="Delete this checklist for today"
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </Box>
-                      </Box>
-
-                      <Box sx={{ my: 1.5 }}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-                          <Typography variant="caption" color="text.secondary">
-                            {c.completedItemsCount} / {c.totalItemsCount} items completed
-                          </Typography>
-                          <Typography variant="caption" sx={{ fontWeight: 700 }}>
-                            {c.completionRate}%
-                          </Typography>
-                        </Box>
-                        <LinearProgress
-                          variant="determinate"
-                          value={c.completionRate}
-                          color={c.status === 'completed' ? 'success' : 'primary'}
-                          sx={{ height: 6, borderRadius: 3 }}
-                        />
-                      </Box>
-
-                      <Divider sx={{ my: 1.5 }} />
-
-                      {/* Verification section */}
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        {c.verifiedByName ? (
-                          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                            <Chip
-                              icon={<VerifiedIcon />}
-                              label={`Signed off by ${c.verifiedByName}`}
-                              color="success"
-                              size="small"
-                              variant="outlined"
-                            />
-                            {c.managerRemarks && (
-                              <Typography variant="caption" color="text.secondary">
-                                "{c.managerRemarks}"
-                              </Typography>
-                            )}
-                          </Box>
-                        ) : (
-                          <Button
-                            size="small"
-                            variant="contained"
-                            color="success"
-                            startIcon={<VerifiedIcon />}
-                            onClick={() => handleOpenVerify(c)}
-                          >
-                            Verify & Sign Off
-                          </Button>
-                        )}
-                      </Box>
-                    </CardContent>
-                  </Card>
-                </Grid>
-              ))}
-            </Grid>
-          )}
-        </Box>
+        <StoreMonitorTab
+          overviewList={overviewList}
+          loading={loadingOverview}
+          filters={overviewFilters}
+          onFiltersChange={setOverviewFilters}
+          staffList={staffList}
+          categoryLabels={CATEGORY_LABELS}
+          onGenerateDaily={handleGenerateDaily}
+          isGenerating={generateDailyMutation.isPending}
+          onOpenVerify={handleOpenVerify}
+          onDeleteChecklist={handleDeleteDailyChecklist}
+        />
       )}
 
-      {/* ── TAB 2: ROUTINE TEMPLATES ─────────────────────────────────────────── */}
+      {/* ── TAB 2: HISTORY & REPORTS ───────────────────────────────────────────── */}
       {currentTab === 2 && isManagerOrAdmin && (
-        <Box>
-          {loadingTemplates ? (
-            <LinearProgress />
-          ) : templates.length === 0 ? (
-            <Alert severity="info" sx={{ borderRadius: 2 }}>
-              No routine templates configured yet. Click "New Template" above to create your first standard daily checklist.
-            </Alert>
-          ) : (
-            <Grid container spacing={2.5}>
-              {templates.map((tpl) => (
-                <Grid size={{ xs: 12, md: 6 }} key={tpl.id}>
-                  <Card variant="outlined" sx={{ borderRadius: 2.5, height: '100%', display: 'flex', flexDirection: 'column' }}>
-                    <CardContent sx={{ flex: 1, pb: 2 }}>
-                      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', mb: 1 }}>
-                        <Box>
-                          <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
-                            {tpl.title}
-                          </Typography>
-                          <Typography variant="caption" color="text.secondary">
-                            {CATEGORY_LABELS[tpl.category] || tpl.category} • Target: {tpl.targetRole}
-                          </Typography>
-                        </Box>
-                        <Box sx={{ display: 'flex', gap: 0.5 }}>
-                          <IconButton
-                            size="small"
-                            color="primary"
-                            onClick={() => handleOpenEditTemplate(tpl)}
-                            title="Edit Template"
-                          >
-                            <EditIcon fontSize="small" />
-                          </IconButton>
-                          <IconButton
-                            size="small"
-                            color="error"
-                            onClick={() => handleDeactivateTemplate(tpl.id, tpl.title)}
-                            title="Deactivate Template"
-                          >
-                            <DeleteIcon fontSize="small" />
-                          </IconButton>
-                        </Box>
-                      </Box>
-
-                      {tpl.description && (
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
-                          {tpl.description}
-                        </Typography>
-                      )}
-
-                      {/* Active Days */}
-                      <Box sx={{ display: 'flex', gap: 0.5, flexWrap: 'wrap', mb: 2 }}>
-                        {DAYS_OF_WEEK.map((d) => (
-                          <Chip
-                            key={d.day}
-                            label={d.label}
-                            size="small"
-                            color={tpl.daysOfWeek.includes(d.day) ? 'primary' : 'default'}
-                            variant={tpl.daysOfWeek.includes(d.day) ? 'filled' : 'outlined'}
-                            sx={{ fontSize: '0.72rem', height: 22 }}
-                          />
-                        ))}
-                      </Box>
-
-                      <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                        <strong>{tpl.items.length}</strong> tasks • Auto-run daily:{' '}
-                        <strong>{tpl.autoGenerateDaily ? 'Yes' : 'No'}</strong>
-                      </Typography>
-                    </CardContent>
-                  </Card>
-                </Grid>
-              ))}
-            </Grid>
-          )}
-        </Box>
+        <HistoryReportsTab
+          data={historyData}
+          loading={loadingHistory}
+          filters={historyFilters}
+          onFiltersChange={setHistoryFilters}
+          staffList={staffList}
+          categoryLabels={CATEGORY_LABELS}
+        />
       )}
 
-      {/* ── VERIFY DIALOG ─────────────────────────────────────────────────────── */}
+      {/* ── TAB 3: TEMPLATES ───────────────────────────────────────────────────── */}
+      {currentTab === 3 && isManagerOrAdmin && (
+        <TemplatesTab
+          templates={templates}
+          loading={loadingTemplates}
+          includeInactive={includeInactiveTemplates}
+          onIncludeInactiveChange={setIncludeInactiveTemplates}
+          categoryLabels={CATEGORY_LABELS}
+          daysOfWeek={DAYS_OF_WEEK}
+          onEditTemplate={handleOpenEditTemplate}
+          onToggleActive={handleToggleTemplateActive}
+          onDeleteTemplate={handleDeleteTemplate}
+        />
+      )}
+
+      {/* ── VERIFY / REJECT DIALOG ─────────────────────────────────────────────── */}
       <Dialog
         open={verifyDialogOpen}
         onClose={() => setVerifyDialogOpen(false)}
-        maxWidth="xs"
+        maxWidth="sm"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>Sign Off & Verify</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700, pb: 1 }}>Review, Sign Off or Request Rework</DialogTitle>
         <DialogContent>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            You are signing off on <strong>{verifyingChecklist?.title}</strong>. This adds your digital signature to the store audit log.
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
+            Reviewing <strong>{verifyingChecklist?.title}</strong> (
+            {verifyingChecklist?.completedItemsCount ?? 0}/{verifyingChecklist?.totalItemsCount ?? 0} completed).
           </Typography>
+
+          {verifyingChecklist && verifyingChecklist.items.length > 0 && (
+            <Paper variant="outlined" sx={{ p: 1.5, mb: 2, maxHeight: 220, overflowY: 'auto', borderRadius: 2 }}>
+              <List dense disablePadding>
+                {verifyingChecklist.items.map((it) => (
+                  <ListItem key={it.id} disablePadding sx={{ py: 0.4 }}>
+                    <ListItemIcon sx={{ minWidth: 28 }}>
+                      <CheckCircleIcon
+                        fontSize="small"
+                        color={it.isCompleted ? 'success' : 'disabled'}
+                      />
+                    </ListItemIcon>
+                    <ListItemText
+                      primary={
+                        <Typography variant="body2" sx={{ fontSize: '0.82rem' }}>
+                          {it.title}
+                          {it.numericInput !== undefined && it.numericInput !== null
+                            ? ` (${it.numericInput} ${it.numericUnit || ''})`
+                            : ''}
+                        </Typography>
+                      }
+                      secondary={it.notes ? `Note: ${it.notes}` : undefined}
+                    />
+                  </ListItem>
+                ))}
+              </List>
+            </Paper>
+          )}
+
+          {verifyNeedsOverride && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              Mandatory tasks are not yet completed.
+              <FormControlLabel
+                sx={{ display: 'block', mt: 0.5 }}
+                control={
+                  <Checkbox
+                    size="small"
+                    checked={forceOverride}
+                    onChange={(e) => setForceOverride(e.target.checked)}
+                  />
+                }
+                label={<Typography variant="caption">Force override and sign off anyway</Typography>}
+              />
+            </Alert>
+          )}
+
           <TextField
             fullWidth
-            label="Manager Inspection Remarks (Optional)"
-            placeholder="e.g. Fridge temperatures verified. Cash count matches float."
+            label="Manager Inspection Remarks (Required if rejecting)"
+            placeholder="e.g. Fridge temperatures verified. Or: Please recount register float."
             multiline
             rows={3}
             size="small"
@@ -1102,19 +1078,32 @@ export function ChecklistsPage() {
             onChange={(e) => setVerifyRemarks(e.target.value)}
           />
         </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2 }}>
-          <Button onClick={() => setVerifyDialogOpen(false)} color="inherit">
-            Cancel
-          </Button>
+        <DialogActions sx={{ px: 3, pb: 2, justifyContent: 'space-between' }}>
           <Button
-            variant="contained"
-            color="success"
-            onClick={handleConfirmVerify}
+            color="warning"
+            variant="outlined"
+            startIcon={<ReplayIcon />}
+            onClick={() => handleConfirmVerify('reject')}
             disabled={verifyMutation.isPending}
-            startIcon={verifyMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <VerifiedIcon />}
           >
-            {verifyMutation.isPending ? 'Signing Off...' : 'Confirm Sign Off'}
+            Request Rework
           </Button>
+          <Box sx={{ display: 'flex', gap: 1 }}>
+            <Button onClick={() => setVerifyDialogOpen(false)} color="inherit">
+              Cancel
+            </Button>
+            <Button
+              variant="contained"
+              color="success"
+              onClick={() => handleConfirmVerify('approve')}
+              disabled={verifyMutation.isPending || (verifyNeedsOverride && !forceOverride)}
+              startIcon={
+                verifyMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <VerifiedIcon />
+              }
+            >
+              Confirm Sign Off
+            </Button>
+          </Box>
         </DialogActions>
       </Dialog>
 
@@ -1150,29 +1139,45 @@ export function ChecklistsPage() {
               onChange={(e) => setTemplateForm((p) => ({ ...p, description: e.target.value }))}
             />
 
-            <Grid container spacing={2}>
-              <Grid size={{ xs: 6 }}>
-                <TextField
-                  select
-                  fullWidth
-                  size="small"
-                  label="Category"
-                  value={templateForm.category}
-                  onChange={(e) =>
-                    setTemplateForm((p) => ({
-                      ...p,
-                      category: e.target.value as ChecklistCategory,
-                    }))
-                  }
-                >
-                  {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
-                    <MenuItem key={k} value={k}>
-                      {v}
-                    </MenuItem>
-                  ))}
-                </TextField>
-              </Grid>
-              <Grid size={{ xs: 6 }}>
+            <TextField
+              select
+              fullWidth
+              size="small"
+              label="Category"
+              value={templateForm.category}
+              onChange={(e) =>
+                setTemplateForm((p) => ({
+                  ...p,
+                  category: e.target.value as ChecklistCategory,
+                }))
+              }
+            >
+              {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
+                <MenuItem key={k} value={k}>
+                  {v}
+                </MenuItem>
+              ))}
+            </TextField>
+
+            <Box>
+              <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.75 }}>
+                Assign To:
+              </Typography>
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                fullWidth
+                value={templateForm.assignmentMode}
+                onChange={(_, val) => {
+                  if (val) setTemplateForm((p) => ({ ...p, assignmentMode: val }));
+                }}
+                sx={{ mb: 1.5 }}
+              >
+                <ToggleButton value="role">By Role</ToggleButton>
+                <ToggleButton value="user">Specific Staff Member</ToggleButton>
+              </ToggleButtonGroup>
+
+              {templateForm.assignmentMode === 'role' ? (
                 <TextField
                   select
                   fullWidth
@@ -1190,10 +1195,26 @@ export function ChecklistsPage() {
                   <MenuItem value="cashier">Cashiers</MenuItem>
                   <MenuItem value="manager">Duty Managers</MenuItem>
                 </TextField>
-              </Grid>
-            </Grid>
+              ) : (
+                <TextField
+                  select
+                  fullWidth
+                  size="small"
+                  label="Select Staff Member"
+                  value={templateForm.assignedToUserId}
+                  onChange={(e) =>
+                    setTemplateForm((p) => ({ ...p, assignedToUserId: e.target.value }))
+                  }
+                >
+                  {staffList.map((u) => (
+                    <MenuItem key={u.id} value={u.id}>
+                      {u.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            </Box>
 
-            {/* Days of week */}
             <Box>
               <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 1 }}>
                 Scheduled Active Days:
@@ -1220,21 +1241,36 @@ export function ChecklistsPage() {
               </Box>
             </Box>
 
-            <FormControlLabel
-              control={
-                <Switch
-                  checked={templateForm.autoGenerateDaily}
-                  onChange={(e) =>
-                    setTemplateForm((p) => ({ ...p, autoGenerateDaily: e.target.checked }))
-                  }
-                />
-              }
-              label="Auto-generate for staff every morning"
-            />
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={templateForm.autoGenerateDaily}
+                    onChange={(e) =>
+                      setTemplateForm((p) => ({ ...p, autoGenerateDaily: e.target.checked }))
+                    }
+                  />
+                }
+                label="Auto-generate for staff every morning"
+              />
+              <FormControlLabel
+                control={
+                  <Switch
+                    checked={templateForm.requiresManagerVerification}
+                    onChange={(e) =>
+                      setTemplateForm((p) => ({
+                        ...p,
+                        requiresManagerVerification: e.target.checked,
+                      }))
+                    }
+                  />
+                }
+                label="Requires Manager Sign-Off"
+              />
+            </Box>
 
             <Divider />
 
-            {/* Checklist Tasks Builder */}
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
                 Tasks ({templateForm.items.length})
@@ -1349,41 +1385,177 @@ export function ChecklistsPage() {
         </DialogActions>
       </Dialog>
 
-      {/* ── AD-HOC QUICK TASK MODAL ───────────────────────────────────────────── */}
+      {/* ── ASSIGN TASK (QUICK OR MULTI-DAY) MODAL ────────────────────────────── */}
       <Dialog
         open={adHocModalOpen}
         onClose={() => setAdHocModalOpen(false)}
-        maxWidth="xs"
+        maxWidth="sm"
         fullWidth
       >
-        <DialogTitle sx={{ fontWeight: 700 }}>Assign Quick Task</DialogTitle>
+        <DialogTitle sx={{ fontWeight: 700 }}>Assign Task / Checklist</DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
             <TextField
               size="small"
               label="Task Title"
-              placeholder="e.g. End-of-Day Floor Sanitization"
+              placeholder="e.g. Deep Clean Freezer & Restock"
               fullWidth
               value={adHocForm.title}
               onChange={(e) => setAdHocForm((p) => ({ ...p, title: e.target.value }))}
             />
+
             <TextField
               select
               size="small"
-              label="Target Role"
+              label="Category"
               fullWidth
-              value={adHocForm.targetRole}
+              value={adHocForm.category}
               onChange={(e) =>
-                setAdHocForm((p) => ({ ...p, targetRole: e.target.value as TargetRole }))
+                setAdHocForm((p) => ({ ...p, category: e.target.value as ChecklistCategory }))
               }
             >
-              <MenuItem value="all">All Staff</MenuItem>
-              <MenuItem value="cashier">Cashiers</MenuItem>
-              <MenuItem value="manager">Managers</MenuItem>
+              {Object.entries(CATEGORY_LABELS).map(([k, v]) => (
+                <MenuItem key={k} value={k}>
+                  {v}
+                </MenuItem>
+              ))}
             </TextField>
+
+            <Box>
+              <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.75 }}>
+                Assign To:
+              </Typography>
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                fullWidth
+                value={adHocForm.assignmentMode}
+                onChange={(_, val) => {
+                  if (val) setAdHocForm((p) => ({ ...p, assignmentMode: val }));
+                }}
+                sx={{ mb: 1.5 }}
+              >
+                <ToggleButton value="role">By Role</ToggleButton>
+                <ToggleButton value="user">Specific Staff Member</ToggleButton>
+              </ToggleButtonGroup>
+
+              {adHocForm.assignmentMode === 'role' ? (
+                <TextField
+                  select
+                  size="small"
+                  label="Target Role"
+                  fullWidth
+                  value={adHocForm.targetRole}
+                  onChange={(e) =>
+                    setAdHocForm((p) => ({ ...p, targetRole: e.target.value as TargetRole }))
+                  }
+                >
+                  <MenuItem value="all">All Staff</MenuItem>
+                  <MenuItem value="cashier">Cashiers</MenuItem>
+                  <MenuItem value="manager">Managers</MenuItem>
+                </TextField>
+              ) : (
+                <TextField
+                  select
+                  size="small"
+                  label="Select Staff Member"
+                  fullWidth
+                  value={adHocForm.assignedToUserId}
+                  onChange={(e) =>
+                    setAdHocForm((p) => ({ ...p, assignedToUserId: e.target.value }))
+                  }
+                >
+                  {staffList.map((u) => (
+                    <MenuItem key={u.id} value={u.id}>
+                      {u.name}
+                    </MenuItem>
+                  ))}
+                </TextField>
+              )}
+            </Box>
+
+            <Box>
+              <Typography variant="caption" sx={{ fontWeight: 600, display: 'block', mb: 0.75 }}>
+                Duration / Validity:
+              </Typography>
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                fullWidth
+                value={adHocForm.validityMode}
+                onChange={(_, val) => {
+                  if (val) setAdHocForm((p) => ({ ...p, validityMode: val }));
+                }}
+                sx={{ mb: 1.5 }}
+              >
+                <ToggleButton value="today">Today Only</ToggleButton>
+                <ToggleButton value="multi_day">Multi-Day / Custom Due Date</ToggleButton>
+              </ToggleButtonGroup>
+
+              {adHocForm.validityMode === 'multi_day' ? (
+                <Grid container spacing={1.5}>
+                  <Grid size={{ xs: 6 }}>
+                    <TextField
+                      type="date"
+                      size="small"
+                      label="Start Date"
+                      fullWidth
+                      value={adHocForm.startDate}
+                      onChange={(e) => setAdHocForm((p) => ({ ...p, startDate: e.target.value }))}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                  </Grid>
+                  <Grid size={{ xs: 6 }}>
+                    <TextField
+                      type="date"
+                      size="small"
+                      label="Due Date"
+                      fullWidth
+                      value={adHocForm.dueDate}
+                      onChange={(e) => setAdHocForm((p) => ({ ...p, dueDate: e.target.value }))}
+                      slotProps={{ inputLabel: { shrink: true } }}
+                    />
+                  </Grid>
+                </Grid>
+              ) : (
+                <FormControlLabel
+                  control={
+                    <Checkbox
+                      size="small"
+                      checked={adHocForm.carryOver}
+                      onChange={(e) =>
+                        setAdHocForm((p) => ({ ...p, carryOver: e.target.checked }))
+                      }
+                    />
+                  }
+                  label={
+                    <Typography variant="caption">
+                      Keep visible as Overdue if not completed today
+                    </Typography>
+                  }
+                />
+              )}
+            </Box>
+
+            <FormControlLabel
+              control={
+                <Switch
+                  size="small"
+                  checked={adHocForm.requiresManagerVerification}
+                  onChange={(e) =>
+                    setAdHocForm((p) => ({
+                      ...p,
+                      requiresManagerVerification: e.target.checked,
+                    }))
+                  }
+                />
+              }
+              label={<Typography variant="body2">Requires Manager Sign-Off</Typography>}
+            />
+
             <TextField
               size="small"
-              label="Task Description or Instructions"
+              label="Instructions (Optional)"
               placeholder="Details or check instructions"
               fullWidth
               multiline
@@ -1391,16 +1563,63 @@ export function ChecklistsPage() {
               value={adHocForm.description}
               onChange={(e) => setAdHocForm((p) => ({ ...p, description: e.target.value }))}
             />
-            <TextField
-              size="small"
-              placeholder="First checklist item (e.g. Sweep and mop aisle 3)"
-              value={adHocForm.items[0]?.title || ''}
-              onChange={(e) => {
-                const items = [...adHocForm.items];
-                items[0].title = e.target.value;
-                setAdHocForm((p) => ({ ...p, items }));
-              }}
-            />
+
+            <Divider />
+
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700 }}>
+                Checklist Items ({adHocForm.items.length})
+              </Typography>
+              <Button
+                size="small"
+                startIcon={<AddIcon />}
+                onClick={() =>
+                  setAdHocForm((p) => ({
+                    ...p,
+                    items: [
+                      ...p.items,
+                      {
+                        id: `task-${Date.now()}`,
+                        title: '',
+                        isMandatory: true,
+                        order: p.items.length + 1,
+                      },
+                    ],
+                  }))
+                }
+              >
+                Add Item
+              </Button>
+            </Box>
+
+            {adHocForm.items.map((item, idx) => (
+              <Box key={item.id} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+                <TextField
+                  size="small"
+                  fullWidth
+                  placeholder={`Item #${idx + 1} (e.g. Sweep and mop aisle 3)`}
+                  value={item.title}
+                  onChange={(e) => {
+                    const updated = [...adHocForm.items];
+                    updated[idx].title = e.target.value;
+                    setAdHocForm((p) => ({ ...p, items: updated }));
+                  }}
+                />
+                <IconButton
+                  size="small"
+                  color="error"
+                  disabled={adHocForm.items.length <= 1}
+                  onClick={() =>
+                    setAdHocForm((p) => ({
+                      ...p,
+                      items: p.items.filter((_, i) => i !== idx),
+                    }))
+                  }
+                >
+                  <DeleteIcon fontSize="small" />
+                </IconButton>
+              </Box>
+            ))}
           </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
@@ -1411,7 +1630,7 @@ export function ChecklistsPage() {
         </DialogActions>
       </Dialog>
 
-      {/* Proper Alert Confirmation Dialog */}
+      {/* Confirmation Dialog */}
       <Dialog
         open={deleteConfirm.open}
         onClose={() => !deleteConfirm.loading && setDeleteConfirm((prev) => ({ ...prev, open: false }))}
@@ -1450,9 +1669,11 @@ export function ChecklistsPage() {
               }
             }}
             disabled={deleteConfirm.loading}
-            startIcon={deleteConfirm.loading ? <CircularProgress size={16} color="inherit" /> : <DeleteIcon />}
+            startIcon={
+              deleteConfirm.loading ? <CircularProgress size={16} color="inherit" /> : <DeleteIcon />
+            }
           >
-            {deleteConfirm.loading ? 'Deactivating...' : 'Deactivate'}
+            {deleteConfirm.loading ? 'Processing...' : deleteConfirm.confirmLabel}
           </Button>
         </DialogActions>
       </Dialog>

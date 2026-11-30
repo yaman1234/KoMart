@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QUERY_KEYS, STALE_TIME } from '@/constants';
-import { checklistService } from '@/services';
+import { checklistService, usersService } from '@/services';
+import type { OverviewFilters, HistoryFilters } from '@/services/checklistService';
 import type {
   ChecklistItemToggleRequest,
   ChecklistVerifyRequest,
@@ -37,12 +38,31 @@ export function useToggleChecklistItem() {
   });
 }
 
-export function useChecklistsOverview(date?: string, enabled = true) {
+export function useChecklistsOverview(filters?: string | OverviewFilters, enabled = true) {
+  const keyPart = typeof filters === 'string' ? filters : JSON.stringify(filters || {});
   return useQuery({
-    queryKey: QUERY_KEYS.checklistsOverview(date),
-    queryFn: () => checklistService.getOverview(date),
+    queryKey: [...QUERY_KEYS.checklistsOverview(typeof filters === 'string' ? filters : filters?.date), keyPart],
+    queryFn: () => checklistService.getOverview(filters),
     enabled,
     staleTime: STALE_TIME.standard,
+  });
+}
+
+export function useChecklistsHistory(filters: HistoryFilters, enabled = true) {
+  return useQuery({
+    queryKey: ['checklists', 'history', filters],
+    queryFn: () => checklistService.getHistory(filters),
+    enabled,
+    staleTime: STALE_TIME.standard,
+  });
+}
+
+export function useAssignableStaff(enabled = true) {
+  return useQuery({
+    queryKey: ['users', 'assignable'],
+    queryFn: () => usersService.getAssignable(),
+    enabled,
+    staleTime: STALE_TIME.static,
   });
 }
 
@@ -91,6 +111,8 @@ export function useCreateChecklistTemplate() {
       checklistService.createTemplate(data),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['checklists', 'templates'] });
+      void queryClient.invalidateQueries({ queryKey: ['checklists', 'overview'] });
+      void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.checklistsMyToday });
     },
   });
 }
@@ -137,7 +159,10 @@ export function useDeleteDailyChecklist() {
 export function useGenerateDailyChecklists() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (date?: string) => checklistService.generateDaily(date),
+    mutationFn: (params?: string | { date?: string; includeManual?: boolean }) =>
+      typeof params === 'string' || params === undefined
+        ? checklistService.generateDaily(params)
+        : checklistService.generateDaily(params.date, params.includeManual ?? true),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['checklists', 'overview'] });
       void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.checklistsMyToday });

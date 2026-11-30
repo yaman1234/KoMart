@@ -10,6 +10,10 @@ export type TargetRole = 'cashier' | 'manager' | 'all';
 
 export type ChecklistStatus = 'pending' | 'in_progress' | 'completed' | 'overdue';
 
+export type TaskType = 'daily_routine' | 'quick_task' | 'multi_day';
+
+export type VerificationStatus = 'not_required' | 'pending' | 'verified' | 'rejected';
+
 export interface TemplateItem {
   id: string;
   title: string;
@@ -27,6 +31,9 @@ export interface ChecklistTemplate {
   description?: string;
   category: ChecklistCategory;
   targetRole: TargetRole;
+  assignedToUserId?: string;
+  assignedToUserName?: string;
+  requiresManagerVerification: boolean;
   shiftId?: string;
   shiftName?: string;
   items: TemplateItem[];
@@ -61,6 +68,11 @@ export interface DailyChecklist {
   description?: string;
   category: ChecklistCategory;
   date: string;
+  taskType: TaskType;
+  startDate?: string;
+  dueDate?: string;
+  carryOver: boolean;
+  isOverdue: boolean;
   targetRole: TargetRole;
   assignedToUserId?: string;
   assignedToUserName?: string;
@@ -74,9 +86,13 @@ export interface DailyChecklist {
   completionRate: number;
   status: ChecklistStatus;
   requiresManagerVerification: boolean;
+  verificationStatus: VerificationStatus;
   verifiedByUserId?: string;
   verifiedByName?: string;
   verifiedAt?: string;
+  rejectedByUserId?: string;
+  rejectedByName?: string;
+  rejectedAt?: string;
   managerRemarks?: string;
   completedAt?: string;
   createdAt: string;
@@ -90,7 +106,23 @@ export interface ChecklistItemToggleRequest {
 }
 
 export interface ChecklistVerifyRequest {
+  action?: 'approve' | 'reject';
   remarks?: string;
+  forceOverride?: boolean;
+}
+
+export interface ChecklistHistorySummary {
+  totalChecklists: number;
+  completedChecklists: number;
+  overdueChecklists: number;
+  verifiedChecklists: number;
+  rejectedChecklists: number;
+  averageCompletionRate: number;
+}
+
+export interface ChecklistHistoryResponse {
+  summary: ChecklistHistorySummary;
+  items: DailyChecklist[];
 }
 
 export interface ChecklistTemplateCreateRequest {
@@ -98,6 +130,8 @@ export interface ChecklistTemplateCreateRequest {
   description?: string;
   category: ChecklistCategory;
   targetRole: TargetRole;
+  assignedToUserId?: string;
+  requiresManagerVerification?: boolean;
   shiftId?: string;
   shiftName?: string;
   items: {
@@ -120,6 +154,8 @@ export interface ChecklistTemplateUpdateRequest {
   description?: string;
   category?: ChecklistCategory;
   targetRole?: TargetRole;
+  assignedToUserId?: string | null;
+  requiresManagerVerification?: boolean;
   shiftId?: string;
   shiftName?: string;
   items?: {
