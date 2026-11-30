@@ -140,7 +140,12 @@ async def check_stock_available(product_id: str, quantity: int) -> None:
         )
 
 
-async def deduct_stock_fefo(product_id: str, quantity: int) -> list[BatchDeduction]:
+async def deduct_stock_fefo(
+    product_id: str,
+    quantity: int,
+    *,
+    product: Product | None = None,
+) -> list[BatchDeduction]:
     if quantity <= 0:
         return []
 
@@ -155,7 +160,8 @@ async def deduct_stock_fefo(product_id: str, quantity: int) -> list[BatchDeducti
             detail=f"Insufficient stock. Available: {available}, requested: {quantity}",
         )
 
-    product = await Product.get(product_id)
+    if product is None:
+        product = await Product.get(product_id)
     if not product:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Product not found")
     fallback_cost = product.cost_price
@@ -537,16 +543,17 @@ async def expiring_product_ids(within_days: int = 30) -> set[str]:
     today_d = today_npt()
     today = today_d.isoformat()
     cutoff = (today_d + timedelta(days=within_days)).isoformat()
-    batches = await InventoryBatch.find(
-        InventoryBatch.quantity > 0,
-        {"expiry_date": {"$gte": today, "$lte": cutoff}},
-    ).to_list()
-    raw_ids = {batch.product_id for batch in batches if batch.product_id}
+    raw_ids = await InventoryBatch.get_motor_collection().distinct(
+        "product_id",
+        {"quantity": {"$gt": 0}, "expiry_date": {"$gte": today, "$lte": cutoff}},
+    )
     if not raw_ids:
         return set()
 
     object_ids: list[BsonObjectId] = []
     for pid in raw_ids:
+        if not pid:
+            continue
         try:
             object_ids.append(BsonObjectId(pid))
         except Exception:
@@ -554,10 +561,11 @@ async def expiring_product_ids(within_days: int = 30) -> set[str]:
     if not object_ids:
         return set()
 
-    products = await Product.find(
+    rows = await Product.get_motor_collection().find(
         {"_id": {"$in": object_ids}, "is_active": True},
-    ).to_list()
-    return {str(product.id) for product in products}
+        {"_id": 1},
+    ).to_list(None)
+    return {str(row["_id"]) for row in rows}
 
 
 def nearest_expiry(batches: list[InventoryBatch]) -> str | None:

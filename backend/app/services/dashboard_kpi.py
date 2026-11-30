@@ -398,74 +398,118 @@ async def build_kpi_summary() -> dict[str, Any]:
 
 
 async def build_day_wise_transactions() -> dict[str, float]:
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = "dashboard:day_wise_transactions"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached
 
     today = today_npt()
     day_start, day_end = day_bounds(today)
     today_str = today.isoformat()
-    (
-        today_sale,
-        cash_sale,
-        bank_sale,
-        esewa_sale,
-        expense,
-        cash_expense,
-        bank_expense,
-        esewa_expense,
-    ) = await asyncio.gather(
-        _sales_in_range(day_start, day_end),
-        _sales_by_payment(day_start, day_end, payment_method="cash"),
-        _sales_by_payment(day_start, day_end, payment_method="bank"),
-        _sales_by_payment(day_start, day_end, payment_method="esewa"),
-        _expense_sum(today_str, today_str),
-        _expense_sum(today_str, today_str, payment_method="cash"),
-        _expense_sum(today_str, today_str, payment_method="bank"),
-        _expense_sum(today_str, today_str, payment_method="esewa"),
+
+    txn_col = Transaction.get_motor_collection()
+    exp_col = Expense.get_motor_collection()
+    txn_rows, exp_rows = await asyncio.gather(
+        txn_col.aggregate([
+            {
+                "$match": {
+                    "created_at": {"$gte": day_start, "$lte": day_end},
+                    "status": {"$ne": TransactionStatus.voided.value},
+                }
+            },
+            {"$group": {"_id": "$payment_method", "total": {"$sum": "$total"}}},
+        ]).to_list(None),
+        exp_col.aggregate([
+            {"$match": {"date": today_str}},
+            {"$group": {"_id": "$payment_method", "total": {"$sum": "$amount"}}},
+        ]).to_list(None),
     )
-    return {
+
+    sales_by_pm = {"cash": 0.0, "bank": 0.0, "esewa": 0.0}
+    today_sale = 0.0
+    for row in txn_rows:
+        amt = float(row.get("total") or 0)
+        today_sale += amt
+        pm = normalize_payment_method(str(row.get("_id") or "cash"))
+        if pm in sales_by_pm:
+            sales_by_pm[pm] += amt
+
+    exp_by_pm = {"cash": 0.0, "bank": 0.0, "esewa": 0.0}
+    today_expense = 0.0
+    for row in exp_rows:
+        amt = float(row.get("total") or 0)
+        today_expense += amt
+        pm = normalize_payment_method(str(row.get("_id") or "cash"))
+        if pm in exp_by_pm:
+            exp_by_pm[pm] += amt
+
+    result = {
         "today_sale": round(today_sale, 2),
-        "today_cash_sale": round(cash_sale, 2),
-        "today_bank_sale": round(bank_sale, 2),
-        "today_esewa_sale": round(esewa_sale, 2),
-        "today_expense": round(expense, 2),
-        "today_cash_expense": round(cash_expense, 2),
-        "today_bank_expense": round(bank_expense, 2),
-        "today_esewa_expense": round(esewa_expense, 2),
+        "today_cash_sale": round(sales_by_pm["cash"], 2),
+        "today_bank_sale": round(sales_by_pm["bank"], 2),
+        "today_esewa_sale": round(sales_by_pm["esewa"], 2),
+        "today_expense": round(today_expense, 2),
+        "today_cash_expense": round(exp_by_pm["cash"], 2),
+        "today_bank_expense": round(exp_by_pm["bank"], 2),
+        "today_esewa_expense": round(exp_by_pm["esewa"], 2),
     }
+    await set_cached(cache_key, result, ttl_seconds=30)
+    return result
 
 
 async def build_cash_flow(days: int = 30) -> list[dict[str, Any]]:
+    from app.models.wallet_ledger import WalletDirection, WalletEntryType, WalletLedgerEntry
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = f"dashboard:cash_flow:{days}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached["items"]
+
     today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    start_str, today_str = start_d.isoformat(), today.isoformat()
 
-    txns = await fetch_transactions(start, end)
-    sales_inflows: dict[str, float] = {}
-    for t in txns:
-        key = t.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d")
-        sales_inflows[key] = sales_inflows.get(key, 0.0) + float(t.total or 0)
+    txn_rows, ret_rows, exp_rows = await asyncio.gather(
+        Transaction.get_motor_collection().aggregate([
+            {
+                "$match": {
+                    "created_at": {"$gte": start, "$lte": end},
+                    "status": {"$ne": TransactionStatus.voided.value},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}},
+                    "total": {"$sum": "$total"},
+                }
+            },
+        ]).to_list(None),
+        WalletLedgerEntry.get_motor_collection().aggregate([
+            {
+                "$match": {
+                    "entry_type": WalletEntryType.purchase_return.value,
+                    "direction": WalletDirection.inflow.value,
+                    "date": {"$gte": start_str, "$lte": today_str},
+                }
+            },
+            {"$group": {"_id": "$date", "total": {"$sum": "$amount"}}},
+        ]).to_list(None),
+        Expense.get_motor_collection().aggregate([
+            {"$match": {"date": {"$gte": start_str, "$lte": today_str}}},
+            {"$group": {"_id": "$date", "total": {"$sum": "$amount"}}},
+        ]).to_list(None),
+    )
 
-    from app.models.wallet_ledger import WalletDirection, WalletEntryType, WalletLedgerEntry
-
-    return_inflows: dict[str, float] = {}
-    return_entries = await WalletLedgerEntry.find(
-        {
-            "entry_type": WalletEntryType.purchase_return.value,
-            "direction": WalletDirection.inflow.value,
-            "date": {"$gte": start_d.isoformat(), "$lte": today.isoformat()},
-        }
-    ).to_list()
-    for e in return_entries:
-        return_inflows[e.date] = return_inflows.get(e.date, 0.0) + float(e.amount or 0)
-
-    expenses = await Expense.find(
-        {"date": {"$gte": start_d.isoformat(), "$lte": today.isoformat()}}
-    ).to_list()
-    outflows: dict[str, float] = {}
-    for e in expenses:
-        outflows[e.date] = outflows.get(e.date, 0.0) + float(e.amount or 0)
+    sales_inflows = {r["_id"]: float(r["total"] or 0) for r in txn_rows if r.get("_id")}
+    return_inflows = {r["_id"]: float(r["total"] or 0) for r in ret_rows if r.get("_id")}
+    outflows = {r["_id"]: float(r["total"] or 0) for r in exp_rows if r.get("_id")}
 
     series: list[dict[str, Any]] = []
     current = start_d
@@ -483,7 +527,17 @@ async def build_cash_flow(days: int = 30) -> list[dict[str, Any]]:
             }
         )
         current += timedelta(days=1)
+    await set_cached(cache_key, {"items": series}, ttl_seconds=60)
     return series
+
+
+def _payment_method_aliases(method: str) -> list[str]:
+    aliases = {method}
+    if method == "bank":
+        aliases.add("card")
+    elif method == "esewa":
+        aliases.add("khalti")
+    return list(aliases)
 
 
 async def build_payment_method_flow(method: str) -> list[dict[str, Any]]:
@@ -492,45 +546,69 @@ async def build_payment_method_flow(method: str) -> list[dict[str, Any]]:
     if method not in ("cash", "bank", "esewa"):
         raise ValueError(f"Unsupported payment method: {method}")
 
-    settings = await get_store_settings()
+    from app.models.wallet_ledger import WalletDirection, WalletEntryType, WalletLedgerEntry
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = f"dashboard:pm_flow:{method}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached["items"]
+
+    settings = await get_store_settings()
     today = today_npt()
     fy_start_d = current_fiscal_year_start(settings, today)
     start = datetime(fy_start_d.year, fy_start_d.month, fy_start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    fy_str, today_str = fy_start_d.isoformat(), today.isoformat()
+    aliases = _payment_method_aliases(method)
 
-    txns = await fetch_transactions(start, end)
+    txn_rows, ret_rows, exp_rows = await asyncio.gather(
+        Transaction.get_motor_collection().aggregate([
+            {
+                "$match": {
+                    "created_at": {"$gte": start, "$lte": end},
+                    "status": {"$ne": TransactionStatus.voided.value},
+                    "payment_method": {"$in": aliases},
+                }
+            },
+            {
+                "$group": {
+                    "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}},
+                    "total": {"$sum": "$total"},
+                }
+            },
+        ]).to_list(None),
+        WalletLedgerEntry.get_motor_collection().aggregate([
+            {
+                "$match": {
+                    "entry_type": WalletEntryType.purchase_return.value,
+                    "direction": WalletDirection.inflow.value,
+                    "wallet": method,
+                    "date": {"$gte": fy_str, "$lte": today_str},
+                }
+            },
+            {"$group": {"_id": "$date", "total": {"$sum": "$amount"}}},
+        ]).to_list(None),
+        Expense.get_motor_collection().aggregate([
+            {
+                "$match": {
+                    "date": {"$gte": fy_str, "$lte": today_str},
+                    "payment_method": {"$in": aliases},
+                }
+            },
+            {"$group": {"_id": "$date", "total": {"$sum": "$amount"}}},
+        ]).to_list(None),
+    )
+
     inflows: dict[str, float] = {}
-    for t in txns:
-        pm = normalize_payment_method(
-            t.payment_method.value if hasattr(t.payment_method, "value") else str(t.payment_method)
-        )
-        if pm != method:
-            continue
-        key = t.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d")
-        inflows[key] = inflows.get(key, 0.0) + float(t.total or 0)
-
-    from app.models.wallet_ledger import WalletDirection, WalletEntryType, WalletLedgerEntry
-
-    return_entries = await WalletLedgerEntry.find(
-        {
-            "entry_type": WalletEntryType.purchase_return.value,
-            "direction": WalletDirection.inflow.value,
-            "wallet": method,
-            "date": {"$gte": fy_start_d.isoformat(), "$lte": today.isoformat()},
-        }
-    ).to_list()
-    for e in return_entries:
-        inflows[e.date] = inflows.get(e.date, 0.0) + float(e.amount or 0)
-
-    expenses = await Expense.find(
-        {"date": {"$gte": fy_start_d.isoformat(), "$lte": today.isoformat()}}
-    ).to_list()
-    outflows: dict[str, float] = {}
-    for e in expenses:
-        if normalize_payment_method(e.payment_method) != method:
-            continue
-        outflows[e.date] = outflows.get(e.date, 0.0) + float(e.amount or 0)
+    for r in txn_rows:
+        if r.get("_id"):
+            inflows[r["_id"]] = inflows.get(r["_id"], 0.0) + float(r["total"] or 0)
+    for r in ret_rows:
+        if r.get("_id"):
+            inflows[r["_id"]] = inflows.get(r["_id"], 0.0) + float(r["total"] or 0)
+    outflows = {r["_id"]: float(r["total"] or 0) for r in exp_rows if r.get("_id")}
 
     series: list[dict[str, Any]] = []
     current = fy_start_d
@@ -544,6 +622,7 @@ async def build_payment_method_flow(method: str) -> list[dict[str, Any]]:
             }
         )
         current += timedelta(days=1)
+    await set_cached(cache_key, {"items": series}, ttl_seconds=60)
     return series
 
 
@@ -562,133 +641,186 @@ async def build_kpi_flow(metric: str) -> list[dict[str, Any]]:
     if metric in ("cash", "bank", "esewa"):
         return await build_payment_method_flow(metric)
 
-    settings = await get_store_settings()
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = f"dashboard:kpi_flow:{metric}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached["items"]
+
+    settings = await get_store_settings()
     today = today_npt()
     fy_start_d = current_fiscal_year_start(settings, today)
     start = datetime(fy_start_d.year, fy_start_d.month, fy_start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    fy_str, today_str = fy_start_d.isoformat(), today.isoformat()
 
     if metric == "receivables":
         from app.models.wallet_ledger import WalletDirection, WalletEntryType, WalletLedgerEntry
 
-        entries = await WalletLedgerEntry.find(
+        rows = await WalletLedgerEntry.get_motor_collection().aggregate([
             {
-                "entry_type": WalletEntryType.purchase_return.value,
-                "direction": WalletDirection.inflow.value,
-                "date": {"$gte": fy_start_d.isoformat(), "$lte": today.isoformat()},
-            }
-        ).to_list()
-        by_day: dict[str, float] = {}
-        for e in entries:
-            by_day[e.date] = by_day.get(e.date, 0.0) + float(e.amount or 0)
-        series: list[dict[str, Any]] = []
-        current = fy_start_d
-        while current <= today:
-            key = current.isoformat()
-            series.append(
-                {
-                    "date": key,
-                    "inflow": round(by_day.get(key, 0.0), 2),
-                    "outflow": 0.0,
+                "$match": {
+                    "entry_type": WalletEntryType.purchase_return.value,
+                    "direction": WalletDirection.inflow.value,
+                    "date": {"$gte": fy_str, "$lte": today_str},
                 }
-            )
-            current += timedelta(days=1)
+            },
+            {"$group": {"_id": "$date", "total": {"$sum": "$amount"}}},
+        ]).to_list(None)
+        by_day = {r["_id"]: float(r["total"] or 0) for r in rows if r.get("_id")}
+        series = [
+            {"date": (fy_start_d + timedelta(days=i)).isoformat(), "inflow": round(by_day.get((fy_start_d + timedelta(days=i)).isoformat(), 0.0), 2), "outflow": 0.0}
+            for i in range((today - fy_start_d).days + 1)
+        ]
+        await set_cached(cache_key, {"items": series}, ttl_seconds=60)
         return series
 
     if metric == "sales":
-        txns = await fetch_transactions(start, end)
-        by_day: dict[str, float] = {}
-        for t in txns:
-            key = t.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d")
-            by_day[key] = by_day.get(key, 0.0) + float(t.total or 0)
-        series: list[dict[str, Any]] = []
-        current = fy_start_d
-        while current <= today:
-            key = current.isoformat()
-            series.append(
-                {
-                    "date": key,
-                    "inflow": round(by_day.get(key, 0.0), 2),
-                    "outflow": 0.0,
+        rows = await Transaction.get_motor_collection().aggregate([
+            {
+                "$match": {
+                    "created_at": {"$gte": start, "$lte": end},
+                    "status": {"$ne": TransactionStatus.voided.value},
                 }
-            )
-            current += timedelta(days=1)
+            },
+            {
+                "$group": {
+                    "_id": {"$dateToString": {"format": "%Y-%m-%d", "date": "$created_at"}},
+                    "total": {"$sum": "$total"},
+                }
+            },
+        ]).to_list(None)
+        by_day = {r["_id"]: float(r["total"] or 0) for r in rows if r.get("_id")}
+        series = [
+            {"date": (fy_start_d + timedelta(days=i)).isoformat(), "inflow": round(by_day.get((fy_start_d + timedelta(days=i)).isoformat(), 0.0), 2), "outflow": 0.0}
+            for i in range((today - fy_start_d).days + 1)
+        ]
+        await set_cached(cache_key, {"items": series}, ttl_seconds=60)
         return series
 
     if metric in ("purchase", "payables"):
-        expenses = await Expense.find(
+        rows = await Expense.get_motor_collection().aggregate([
             {
-                "date": {"$gte": fy_start_d.isoformat(), "$lte": today.isoformat()},
-                "category": ExpenseCategory.purchase_order.value,
-            }
-        ).to_list()
-        by_day: dict[str, float] = {}
-        for e in expenses:
-            by_day[e.date] = by_day.get(e.date, 0.0) + float(e.amount or 0)
-        series = []
-        current = fy_start_d
-        while current <= today:
-            key = current.isoformat()
-            series.append(
-                {
-                    "date": key,
-                    "inflow": 0.0,
-                    "outflow": round(by_day.get(key, 0.0), 2),
+                "$match": {
+                    "date": {"$gte": fy_str, "$lte": today_str},
+                    "category": ExpenseCategory.purchase_order.value,
                 }
-            )
-            current += timedelta(days=1)
+            },
+            {"$group": {"_id": "$date", "total": {"$sum": "$amount"}}},
+        ]).to_list(None)
+        by_day = {r["_id"]: float(r["total"] or 0) for r in rows if r.get("_id")}
+        series = [
+            {"date": (fy_start_d + timedelta(days=i)).isoformat(), "inflow": 0.0, "outflow": round(by_day.get((fy_start_d + timedelta(days=i)).isoformat(), 0.0), 2)}
+            for i in range((today - fy_start_d).days + 1)
+        ]
+        await set_cached(cache_key, {"items": series}, ttl_seconds=60)
         return series
 
     raise ValueError(f"Unsupported KPI metric: {metric}")
 
 
 async def build_operational_expenses(days: int = 30) -> list[dict[str, Any]]:
+    from app.services.expense_helpers import PO_PAYMENT_MATCH, SETUP_INVESTMENT_MATCH
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = f"dashboard:opex:{days}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached["items"]
+
     today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
-    expenses = await Expense.find(
-        {"date": {"$gte": start_d.isoformat(), "$lte": today.isoformat()}}
-    ).to_list()
+    rows = await Expense.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "date": {"$gte": start_d.isoformat(), "$lte": today.isoformat()},
+                "$nor": [SETUP_INVESTMENT_MATCH, PO_PAYMENT_MATCH],
+            }
+        },
+        {"$group": {"_id": "$category", "amount": {"$sum": "$amount"}}},
+        {"$sort": {"amount": -1}},
+    ]).to_list(None)
 
-    by_category: dict[str, float] = {}
-    for e in expenses:
-        if is_setup_investment(e):
-            continue
-        if e.category == ExpenseCategory.purchase_order:
-            continue
-        cat = e.category.value if hasattr(e.category, "value") else str(e.category)
-        by_category[cat] = by_category.get(cat, 0.0) + float(e.amount or 0)
-
-    return [
-        {"name": name, "amount": round(amount, 2)}
-        for name, amount in sorted(by_category.items(), key=lambda x: x[1], reverse=True)
+    result = [
+        {"name": str(r["_id"]), "amount": round(float(r["amount"] or 0), 2)}
+        for r in rows
+        if r.get("_id") is not None
     ]
+    await set_cached(cache_key, {"items": result}, ttl_seconds=60)
+    return result
 
 
 async def build_top_profit_products(days: int = 30, limit: int = 6) -> list[dict[str, Any]]:
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = f"dashboard:top_profit:{days}:{limit}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached["items"]
+
     today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
-    txns = await fetch_transactions(start, end)
-    product_cache = await build_product_cache(collect_product_ids(txns))
+
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {"$unwind": "$items"},
+        {
+            "$group": {
+                "_id": {
+                    "product_id": "$items.product_id",
+                    "unit_cost": {"$ifNull": ["$items.unit_cost", 0.0]},
+                    "unit_factor": {"$ifNull": ["$items.unit_factor", 1]},
+                },
+                "name": {"$first": "$items.name"},
+                "qty": {"$sum": "$items.quantity"},
+                "revenue": {
+                    "$sum": {
+                        "$subtract": [
+                            {"$multiply": ["$items.price", "$items.quantity"]},
+                            {"$multiply": [{"$ifNull": ["$items.discount", 0.0]}, "$items.quantity"]},
+                        ]
+                    }
+                },
+            }
+        },
+    ]).to_list(None)
+
+    pids = {r["_id"]["product_id"] for r in rows if r["_id"].get("product_id")}
+    product_cache = await build_product_cache(pids)
 
     stats: dict[str, dict[str, Any]] = {}
-    for t in txns:
-        for item in t.items:
-            pid = item.product_id
-            if pid not in stats:
-                stats[pid] = {"name": item.name, "profit": 0.0, "revenue": 0.0, "qty": 0}
-            rev = line_revenue(item)
-            cogs = line_cogs(item, product_cache.get(pid))
-            stats[pid]["profit"] += rev - cogs
-            stats[pid]["revenue"] += rev
-            stats[pid]["qty"] += item.quantity
+    for r in rows:
+        pid = r["_id"]["product_id"]
+        qty = int(r["qty"] or 0)
+        rev = float(r["revenue"] or 0.0)
+        unit_cost = float(r["_id"].get("unit_cost") or 0.0)
+        factor = max(1, int(r["_id"].get("unit_factor") or 1))
+        if unit_cost > 0:
+            cogs = round(unit_cost * qty * factor, 2)
+        else:
+            prod = product_cache.get(pid)
+            p_cost = float(getattr(prod, "cost_price", 0.0) or 0.0) if prod else 0.0
+            cogs = round(p_cost * qty * factor, 2) if p_cost > 0 else 0.0
+
+        if pid not in stats:
+            stats[pid] = {"name": r["name"], "profit": 0.0, "revenue": 0.0, "qty": 0}
+        stats[pid]["profit"] += rev - cogs
+        stats[pid]["revenue"] += rev
+        stats[pid]["qty"] += qty
 
     ranked = sorted(stats.items(), key=lambda x: x[1]["profit"], reverse=True)[:limit]
-    return [
+    result = [
         {
             "productId": pid,
             "name": v["name"],
@@ -698,40 +830,74 @@ async def build_top_profit_products(days: int = 30, limit: int = 6) -> list[dict
         }
         for pid, v in ranked
     ]
+    await set_cached(cache_key, {"items": result}, ttl_seconds=60)
+    return result
 
 
 async def build_top_sold_products(days: int = 30, limit: int = 6) -> list[dict[str, Any]]:
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = f"dashboard:top_sold:{days}:{limit}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached["items"]
+
     today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
-    txns = await fetch_transactions(start, end)
 
-    stats: dict[str, dict[str, Any]] = {}
-    for t in txns:
-        for item in t.items:
-            pid = item.product_id
-            if pid not in stats:
-                stats[pid] = {"name": item.name, "qty": 0, "revenue": 0.0}
-            stats[pid]["qty"] += item.quantity
-            stats[pid]["revenue"] += line_revenue(item)
-
-    ranked = sorted(stats.items(), key=lambda x: x[1]["qty"], reverse=True)[:limit]
-    return [
+    rows = await Transaction.get_motor_collection().aggregate([
         {
-            "productId": pid,
-            "name": v["name"],
-            "quantitySold": v["qty"],
-            "revenue": round(v["revenue"], 2),
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {"$unwind": "$items"},
+        {
+            "$group": {
+                "_id": "$items.product_id",
+                "name": {"$first": "$items.name"},
+                "qty": {"$sum": "$items.quantity"},
+                "revenue": {
+                    "$sum": {
+                        "$subtract": [
+                            {"$multiply": ["$items.price", "$items.quantity"]},
+                            {"$multiply": [{"$ifNull": ["$items.discount", 0.0]}, "$items.quantity"]},
+                        ]
+                    }
+                },
+            }
+        },
+        {"$sort": {"qty": -1}},
+        {"$limit": limit},
+    ]).to_list(limit)
+
+    result = [
+        {
+            "productId": r["_id"],
+            "name": r["name"],
+            "quantitySold": int(r["qty"] or 0),
+            "revenue": round(float(r["revenue"] or 0.0), 2),
         }
-        for pid, v in ranked
+        for r in rows
     ]
+    await set_cached(cache_key, {"items": result}, ttl_seconds=60)
+    return result
 
 
 async def build_sales_collection(days: int = 30) -> list[dict[str, Any]]:
     """Sales vs collections (currently equal — all sales paid at sale time)."""
+    from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
+
+    cache_key = f"dashboard:sales_collection:{days}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return cached["items"]
+
     today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
@@ -762,4 +928,5 @@ async def build_sales_collection(days: int = 30) -> list[dict[str, Any]]:
         amount = round(by_day.get(key, 0.0), 2)
         series.append({"date": key, "sales": amount, "collection": amount})
         current += timedelta(days=1)
+    await set_cached(cache_key, {"items": series}, ttl_seconds=60)
     return series

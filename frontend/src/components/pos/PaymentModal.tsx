@@ -157,7 +157,7 @@ export function PaymentModal({
         ? 'esewa'
         : defaultPaymentMethod;
 
-  const draft = useCheckoutDraft(items, productCategoryMap, cartMutators);
+  const draft = useCheckoutDraft(items, productCategoryMap, cartMutators, open);
   const formatDate = useFormatDate();
 
   useEffect(() => {

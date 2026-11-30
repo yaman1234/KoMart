@@ -438,4 +438,5 @@ class PurchaseOrder(Document):
             IndexModel([("supplier_id", ASCENDING), ("created_at", DESCENDING)]),
             IndexModel([("order_number", ASCENDING)], unique=True),
             IndexModel([("payment_status", ASCENDING), ("created_at", DESCENDING)]),
+            IndexModel([("received_date", DESCENDING), ("status", ASCENDING)]),
         ]

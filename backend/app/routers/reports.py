@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from math import ceil
@@ -60,6 +61,7 @@ from app.schemas.reports import (
 )
 from app.services.reporting import (
     aggregate_inventory_by_category,
+    aggregate_inventory_summary_and_categories,
     aggregate_items_sold_with_margin,
     aggregate_last_sale_before,
     aggregate_product_inventory_stats,
@@ -107,14 +109,52 @@ async def sales_summary(
     _: User = Depends(require_manager_or_above),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    total_revenue = sum(t.total for t in txns)
-    count = len(txns)
-    units = sum(item.quantity for t in txns for item in t.items)
-    bill_discount = sum(float(t.discount or 0) for t in txns)
-    line_discounts = sum(line_discount(item) for t in txns for item in t.items)
-    tax = sum(float(getattr(t, "tax", 0) or 0) for t in txns)
-    round_off = sum(float(getattr(t, "round_off", 0) or 0) for t in txns)
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {
+            "$project": {
+                "total": {"$ifNull": ["$total", 0]},
+                "discount": {"$ifNull": ["$discount", 0]},
+                "tax": {"$ifNull": ["$tax", 0]},
+                "round_off": {"$ifNull": ["$round_off", 0]},
+                "units": {"$sum": "$items.quantity"},
+                "line_discounts": {
+                    "$sum": {
+                        "$map": {
+                            "input": {"$ifNull": ["$items", []]},
+                            "as": "it",
+                            "in": {"$multiply": [{"$ifNull": ["$$it.discount", 0]}, "$$it.quantity"]},
+                        }
+                    }
+                },
+            }
+        },
+        {
+            "$group": {
+                "_id": None,
+                "total_revenue": {"$sum": "$total"},
+                "count": {"$sum": 1},
+                "units": {"$sum": "$units"},
+                "bill_discount": {"$sum": "$discount"},
+                "line_discounts": {"$sum": "$line_discounts"},
+                "tax": {"$sum": "$tax"},
+                "round_off": {"$sum": "$round_off"},
+            }
+        },
+    ]).to_list(1)
+    r = rows[0] if rows else {}
+    total_revenue = float(r.get("total_revenue") or 0.0)
+    count = int(r.get("count") or 0)
+    units = int(r.get("units") or 0)
+    bill_discount = float(r.get("bill_discount") or 0.0)
+    line_discounts = float(r.get("line_discounts") or 0.0)
+    tax = float(r.get("tax") or 0.0)
+    round_off = float(r.get("round_off") or 0.0)
     return SalesSummary(
         total_revenue=round(total_revenue, 2),
         transaction_count=count,
@@ -134,14 +174,26 @@ async def sales_by_payment_method(
     _: User = Depends(require_manager_or_above),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {
+            "$group": {
+                "_id": "$payment_method",
+                "revenue": {"$sum": "$total"},
+                "count": {"$sum": 1},
+            }
+        },
+    ]).to_list(None)
     stats: dict[str, dict] = defaultdict(lambda: {"revenue": 0.0, "count": 0})
-    for txn in txns:
-        method = normalize_payment_method(
-            txn.payment_method.value if hasattr(txn.payment_method, "value") else str(txn.payment_method)
-        )
-        stats[method]["revenue"] += txn.total
-        stats[method]["count"] += 1
+    for row in rows:
+        method = normalize_payment_method(str(row.get("_id") or "cash"))
+        stats[method]["revenue"] += float(row.get("revenue") or 0.0)
+        stats[method]["count"] += int(row.get("count") or 0)
     return [
         SalesByPaymentMethod(
             payment_method=method,
@@ -200,8 +252,7 @@ async def daily_summary_report(
 
     day_close = await DayClose.find_one(DayClose.date == date)
 
-    from app.services.wallet_ledger import ensure_backfill, build_day_book
-    await ensure_backfill()
+    from app.services.wallet_ledger import build_day_book
     wallet_blocks = await build_day_book(date)
     cash_block_data = next((b for b in wallet_blocks if b["wallet"] == "cash"), None)
     if cash_block_data:
@@ -304,33 +355,44 @@ async def top_products_report(
 ):
     """All products sold in range (Items Sold), not top-N only."""
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    product_stats: dict[str, dict] = {}
-    for txn in txns:
-        for item in txn.items:
-            pid = item.product_id
-            if pid not in product_stats:
-                product_stats[pid] = {
-                    "name": item.name,
-                    "qty": 0.0,
-                    "gross": 0.0,
-                    "discount": 0.0,
-                    "revenue": 0.0,
-                }
-            product_stats[pid]["qty"] += float(item.quantity)
-            product_stats[pid]["gross"] += line_gross(item)
-            product_stats[pid]["discount"] += line_discount(item)
-            product_stats[pid]["revenue"] += line_revenue(item)
+    agg_rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {"$unwind": "$items"},
+        {
+            "$group": {
+                "_id": "$items.product_id",
+                "name": {"$first": "$items.name"},
+                "qty": {"$sum": "$items.quantity"},
+                "gross": {"$sum": {"$multiply": ["$items.price", "$items.quantity"]}},
+                "discount": {"$sum": {"$multiply": [{"$ifNull": ["$items.discount", 0]}, "$items.quantity"]}},
+                "revenue": {
+                    "$sum": {
+                        "$subtract": [
+                            {"$multiply": ["$items.price", "$items.quantity"]},
+                            {"$multiply": [{"$ifNull": ["$items.discount", 0]}, "$items.quantity"]},
+                        ]
+                    }
+                },
+            }
+        },
+        {"$sort": {"revenue": -1}},
+        {"$limit": limit},
+    ]).to_list(limit)
 
     rows = []
-    for pid, v in product_stats.items():
-        qty = float(v["qty"])
-        gross = float(v["gross"])
-        line_disc = float(v["discount"])
+    for v in agg_rows:
+        qty = float(v["qty"] or 0)
+        gross = float(v["gross"] or 0)
+        line_disc = float(v["discount"] or 0)
         unit_price = round(gross / qty, 2) if qty else 0.0
         rows.append(
             SoldProduct(
-                product_id=pid,
+                product_id=v["_id"],
                 name=v["name"],
                 quantity_sold=round(qty, 2),
                 unit_selling_price=unit_price,
@@ -338,11 +400,10 @@ async def top_products_report(
                 bill_discount=0.0,
                 discount_given=round(line_disc, 2),
                 line_total=round(gross, 2),
-                revenue=round(float(v["revenue"]), 2),
+                revenue=round(float(v["revenue"] or 0), 2),
             )
         )
-    rows.sort(key=lambda x: x.revenue, reverse=True)
-    return rows[:limit]
+    return rows
 
 
 @router.get("/sales-by-category", response_model=list[SalesByCategory])
@@ -352,16 +413,36 @@ async def sales_by_category_report(
     _: User = Depends(require_manager_or_above),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    product_ids = collect_product_ids(txns)
-    product_cache = await build_product_cache(product_ids)
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {"$unwind": "$items"},
+        {
+            "$group": {
+                "_id": "$items.product_id",
+                "qty": {"$sum": "$items.quantity"},
+                "revenue": {
+                    "$sum": {
+                        "$subtract": [
+                            {"$multiply": ["$items.price", "$items.quantity"]},
+                            {"$multiply": [{"$ifNull": ["$items.discount", 0]}, "$items.quantity"]},
+                        ]
+                    }
+                },
+            }
+        },
+    ]).to_list(None)
+    product_cache = await build_product_cache({r["_id"] for r in rows if r.get("_id")})
     category_stats: dict[str, dict] = defaultdict(lambda: {"revenue": 0.0, "count": 0})
-    for txn in txns:
-        for item in txn.items:
-            product = product_cache.get(item.product_id)
-            cat = product.category if product else "Other"
-            category_stats[cat]["revenue"] += line_revenue(item)
-            category_stats[cat]["count"] += item.quantity
+    for row in rows:
+        product = product_cache.get(row["_id"])
+        cat = product.category if product else "Other"
+        category_stats[cat]["revenue"] += float(row["revenue"] or 0)
+        category_stats[cat]["count"] += int(row["qty"] or 0)
     return [
         SalesByCategory(category=cat, revenue=round(v["revenue"], 2), count=v["count"])
         for cat, v in category_stats.items()
@@ -370,9 +451,10 @@ async def sales_by_category_report(
 
 @router.get("/inventory-summary", response_model=InventoryReportSummary)
 async def inventory_summary_report(_: User = Depends(require_manager_or_above)):
-    stats = await aggregate_product_inventory_stats()
-    expiring_ids = await expiring_product_ids()
-    category_rows = await aggregate_inventory_by_category()
+    (stats, category_rows), expiring_ids = await asyncio.gather(
+        aggregate_inventory_summary_and_categories(),
+        expiring_product_ids(),
+    )
 
     return InventoryReportSummary(
         total_skus=int(stats["total_products"]),
@@ -382,7 +464,7 @@ async def inventory_summary_report(_: User = Depends(require_manager_or_above)):
         inventory_value=round(float(stats["inventory_value"]), 2),
         by_category=[
             InventoryCategoryBreakdown(
-                category=row["_id"] or "Other",
+                category=row.get("category") or row.get("_id") or "Other",
                 sku_count=int(row["sku_count"]),
                 total_stock=int(row["total_stock"]),
                 stock_value=round(float(row["stock_value"]), 2),
@@ -662,29 +744,34 @@ async def top_customers_report(
     _: User = Depends(require_manager_or_above),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    stats: dict[str, dict] = defaultdict(
-        lambda: {"name": "", "count": 0, "spent": 0.0}
-    )
-    for txn in txns:
-        if not txn.customer_id:
-            continue
-        stats[txn.customer_id]["name"] = txn.customer_name or "Unknown"
-        stats[txn.customer_id]["count"] += 1
-        stats[txn.customer_id]["spent"] += txn.total
-    return sorted(
-        [
-            TopCustomer(
-                customer_id=cid,
-                customer_name=v["name"],
-                transaction_count=v["count"],
-                total_spent=round(v["spent"], 2),
-            )
-            for cid, v in stats.items()
-        ],
-        key=lambda x: x.total_spent,
-        reverse=True,
-    )[:limit]
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+                "customer_id": {"$nin": [None, ""]},
+            }
+        },
+        {
+            "$group": {
+                "_id": "$customer_id",
+                "name": {"$last": "$customer_name"},
+                "count": {"$sum": 1},
+                "spent": {"$sum": "$total"},
+            }
+        },
+        {"$sort": {"spent": -1}},
+        {"$limit": limit},
+    ]).to_list(limit)
+    return [
+        TopCustomer(
+            customer_id=r["_id"],
+            customer_name=r.get("name") or "Unknown",
+            transaction_count=int(r["count"]),
+            total_spent=round(float(r["spent"] or 0), 2),
+        )
+        for r in rows
+    ]
 
 
 @router.get("/loyalty-summary", response_model=LoyaltySummary)
@@ -694,14 +781,29 @@ async def loyalty_summary_report(
     _: User = Depends(require_manager_or_above),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    points_redeemed = sum(t.loyalty_points_redeemed for t in txns)
-    customer_ids_in_period = {t.customer_id for t in txns if t.customer_id}
-    new_customers = await Customer.find(
-        {"created_at": {"$gte": start, "$lte": end}}
-    ).count()
-    total_members = await Customer.count()
-    active_members = len(customer_ids_in_period)
+    txn_agg_task = Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {
+            "$group": {
+                "_id": None,
+                "points_redeemed": {"$sum": {"$ifNull": ["$loyalty_points_redeemed", 0]}},
+                "customer_ids": {"$addToSet": "$customer_id"},
+            }
+        },
+    ]).to_list(1)
+    txn_rows, new_customers, total_members = await asyncio.gather(
+        txn_agg_task,
+        Customer.find({"created_at": {"$gte": start, "$lte": end}}).count(),
+        Customer.count(),
+    )
+    row = txn_rows[0] if txn_rows else {}
+    points_redeemed = int(row.get("points_redeemed") or 0)
+    active_members = len([cid for cid in (row.get("customer_ids") or []) if cid])
     return LoyaltySummary(
         points_redeemed=points_redeemed,
         active_members=active_members,
@@ -717,12 +819,26 @@ async def sales_by_hour_report(
     _: User = Depends(require_manager_or_above),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {
+            "$group": {
+                "_id": {"$hour": {"date": "$created_at", "timezone": "Asia/Kathmandu"}},
+                "revenue": {"$sum": "$total"},
+                "count": {"$sum": 1},
+            }
+        },
+    ]).to_list(24)
     stats: dict[int, dict] = {h: {"revenue": 0.0, "count": 0} for h in range(24)}
-    for txn in txns:
-        hour = to_npt(txn.created_at).hour
-        stats[hour]["revenue"] += txn.total
-        stats[hour]["count"] += 1
+    for r in rows:
+        h = r.get("_id")
+        if h is not None and 0 <= int(h) < 24:
+            stats[int(h)] = {"revenue": float(r["revenue"] or 0), "count": int(r["count"] or 0)}
     return [
         SalesByHour(
             hour=h,
@@ -741,12 +857,26 @@ async def sales_by_day_of_week_report(
     _: User = Depends(require_manager_or_above),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {
+            "$group": {
+                "_id": {"$isoDayOfWeek": {"date": "$created_at", "timezone": "Asia/Kathmandu"}},
+                "revenue": {"$sum": "$total"},
+                "count": {"$sum": 1},
+            }
+        },
+    ]).to_list(7)
     stats: dict[int, dict] = {d: {"revenue": 0.0, "count": 0} for d in range(7)}
-    for txn in txns:
-        day = to_npt(txn.created_at).weekday()
-        stats[day]["revenue"] += txn.total
-        stats[day]["count"] += 1
+    for r in rows:
+        iso_dow = r.get("_id")
+        if iso_dow is not None and 1 <= int(iso_dow) <= 7:
+            stats[int(iso_dow) - 1] = {"revenue": float(r["revenue"] or 0), "count": int(r["count"] or 0)}
     return [
         SalesByDayOfWeek(
             day=d,
@@ -767,19 +897,29 @@ async def sales_by_cashier_report(
     if current_user.role not in ("admin", "manager"):
         raise HTTPException(status_code=403, detail="Access restricted to admin and manager")
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    stats: dict[str, dict] = defaultdict(lambda: {"revenue": 0.0, "count": 0})
-    for txn in txns:
-        cashier = txn.created_by or "Unknown"
-        stats[cashier]["revenue"] += txn.total
-        stats[cashier]["count"] += 1
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {
+            "$group": {
+                "_id": {"$ifNull": ["$created_by", "Unknown"]},
+                "revenue": {"$sum": "$total"},
+                "count": {"$sum": 1},
+            }
+        },
+        {"$sort": {"revenue": -1}},
+    ]).to_list(None)
     return [
         SalesByCashier(
-            cashier=name,
-            revenue=round(v["revenue"], 2),
-            transaction_count=v["count"],
+            cashier=r["_id"] or "Unknown",
+            revenue=round(float(r["revenue"] or 0), 2),
+            transaction_count=int(r["count"] or 0),
         )
-        for name, v in sorted(stats.items(), key=lambda x: x[1]["revenue"], reverse=True)
+        for r in rows
     ]
 
 

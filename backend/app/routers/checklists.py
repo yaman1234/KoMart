@@ -156,7 +156,7 @@ async def ensure_daily_checklists_for_date(date_str: str, include_manual: bool =
         query = query.find(ChecklistTemplate.auto_generate_daily == True)  # noqa: E712
     templates = await query.to_list()
 
-    created_count = 0
+    to_insert: list[DailyChecklist] = []
     skipped_count = 0
 
     for t in templates:
@@ -174,7 +174,7 @@ async def ensure_daily_checklists_for_date(date_str: str, include_manual: bool =
                 )
                 for i in t.items
             ]
-            daily = DailyChecklist(
+            to_insert.append(DailyChecklist(
                 template_id=str(t.id),
                 title=t.title,
                 description=t.description,
@@ -202,13 +202,14 @@ async def ensure_daily_checklists_for_date(date_str: str, include_manual: bool =
                     if t.requires_manager_verification
                     else VerificationStatus.not_required
                 ),
-            )
-            await daily.insert()
-            created_count += 1
+            ))
         else:
             skipped_count += 1
 
-    return created_count, skipped_count
+    if to_insert:
+        await DailyChecklist.insert_many(to_insert)
+
+    return len(to_insert), skipped_count
 
 
 @router.get("/my-today", response_model=List[DailyChecklistResponse])

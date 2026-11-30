@@ -64,4 +64,5 @@ class Expense(Document):
             IndexModel([("category", ASCENDING), ("date", DESCENDING)]),
             IndexModel([("is_setup_cost", ASCENDING)]),
             IndexModel([("purchase_order_id", ASCENDING)]),
+            IndexModel([("service_start_date", ASCENDING), ("service_end_date", ASCENDING)]),
         ]

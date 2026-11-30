@@ -88,9 +88,6 @@ export function invalidateCommerceQueries(
     void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.inventory });
     void queryClient.invalidateQueries({ queryKey: QUERY_KEYS.dashboard });
     void queryClient.invalidateQueries({ queryKey: ['reports'] });
-    void queryClient.invalidateQueries({ queryKey: [...QUERY_KEYS.inventory, 'history'] });
-    void queryClient.invalidateQueries({ queryKey: ['inventory', 'movements'] });
-    void queryClient.invalidateQueries({ queryKey: ['inventory', 'movementSummary'] });
   }
 
   if (needsPrice) {

@@ -68,7 +68,9 @@ async def get_user_shift_for_date(user_id: str, date_str: str) -> Optional[Shift
                 return shift
 
     # Check store default shift
-    settings = await StoreSettings.find_one()
+    from app.services.store_settings import get_store_settings
+
+    settings = await get_store_settings()
     if settings and settings.attendance_config.default_shift_id:
         shift = await Shift.get(settings.attendance_config.default_shift_id)
         if shift and shift.is_active:

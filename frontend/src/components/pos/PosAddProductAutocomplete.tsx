@@ -36,12 +36,15 @@ export function PosAddProductAutocomplete({
   const [highlighted, setHighlighted] = useState<Product | null>(null);
   const debouncedSearch = useDebouncedValue(inputValue, 300);
 
-  const { data, isFetching } = useProducts({
-    search: debouncedSearch.trim() || undefined,
-    sellableOnly: true,
-    pageSize: PRODUCT_SEARCH_PAGE_SIZE,
-    includeImages: false,
-  });
+  const { data, isFetching } = useProducts(
+    {
+      search: debouncedSearch.trim() || undefined,
+      sellableOnly: true,
+      pageSize: PRODUCT_SEARCH_PAGE_SIZE,
+      includeImages: false,
+    },
+    { enabled: open || debouncedSearch.trim().length > 0 },
+  );
 
   const options = useMemo(
     () => (Array.isArray(data?.data) ? data.data : []).filter(isPosSellableProduct),

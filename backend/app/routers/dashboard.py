@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from datetime import datetime, timezone, timedelta
 from typing import Literal
@@ -5,7 +6,7 @@ from typing import Literal
 from app.auth.dependencies import get_current_user, require_manager_or_above
 from app.models.user import User
 from app.models.customer import Customer
-from app.models.transaction import Transaction
+from app.models.transaction import Transaction, TransactionStatus
 from app.schemas.dashboard import DashboardStats, DayWiseTransactions, RevenueDataPoint, TopProduct, SalesByCategory
 from app.services.dashboard_kpi import (
     build_cash_flow,
@@ -19,16 +20,11 @@ from app.services.dashboard_kpi import (
     build_top_sold_products,
 )
 from app.services.reporting import (
-    aggregate_expense_total_since,
-    aggregate_operating_expense_total_since,
+    aggregate_expense_summary_since,
     aggregate_product_inventory_stats,
     aggregate_sales_by_day,
-    aggregate_sales_total,
     build_product_cache,
-    collect_product_ids,
-    fetch_transactions,
     fill_daily_revenue,
-    line_revenue,
     parse_date_range,
 )
 from app.services.stock import expiring_product_ids
@@ -128,17 +124,43 @@ async def get_stats(response: Response, _: User = Depends(get_current_user)):
     today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start = today_start - timedelta(days=7)
     month_start = today_start - timedelta(days=30)
-
-    product_stats = await aggregate_product_inventory_stats()
-    expiring_ids = await expiring_product_ids()
-    customer_count = await Customer.count()
-
-    today_sales = await aggregate_sales_total(today_start)
-    weekly_sales = await aggregate_sales_total(week_start)
-    monthly_sales = await aggregate_sales_total(month_start)
     month_start_str = month_start.strftime("%Y-%m-%d")
-    monthly_expenses = await aggregate_expense_total_since(month_start_str)
-    monthly_operating = await aggregate_operating_expense_total_since(month_start_str)
+
+    async def _sales_window_totals() -> tuple[float, float, float]:
+        rows = await Transaction.get_motor_collection().aggregate([
+            {
+                "$match": {
+                    "created_at": {"$gte": month_start},
+                    "status": {"$ne": TransactionStatus.voided.value},
+                }
+            },
+            {
+                "$group": {
+                    "_id": None,
+                    "today": {"$sum": {"$cond": [{"$gte": ["$created_at", today_start]}, "$total", 0]}},
+                    "week": {"$sum": {"$cond": [{"$gte": ["$created_at", week_start]}, "$total", 0]}},
+                    "month": {"$sum": "$total"},
+                }
+            },
+        ]).to_list(1)
+        if not rows:
+            return 0.0, 0.0, 0.0
+        r = rows[0]
+        return float(r.get("today") or 0), float(r.get("week") or 0), float(r.get("month") or 0)
+
+    (
+        product_stats,
+        expiring_ids,
+        customer_count,
+        (today_sales, weekly_sales, monthly_sales),
+        (monthly_expenses, monthly_operating),
+    ) = await asyncio.gather(
+        aggregate_product_inventory_stats(),
+        expiring_product_ids(),
+        Customer.count(),
+        _sales_window_totals(),
+        aggregate_expense_summary_since(month_start_str),
+    )
 
     result = DashboardStats(
         today_sales=round(today_sales, 2),
@@ -178,30 +200,42 @@ async def get_top_products(
     _: User = Depends(get_current_user),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    product_stats: dict[str, dict] = {}
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {"$unwind": "$items"},
+        {
+            "$group": {
+                "_id": "$items.product_id",
+                "name": {"$first": "$items.name"},
+                "qty": {"$sum": "$items.quantity"},
+                "revenue": {
+                    "$sum": {
+                        "$subtract": [
+                            {"$multiply": ["$items.price", "$items.quantity"]},
+                            {"$multiply": [{"$ifNull": ["$items.discount", 0]}, "$items.quantity"]},
+                        ]
+                    }
+                },
+            }
+        },
+        {"$sort": {"revenue": -1}},
+        {"$limit": 10},
+    ]).to_list(10)
 
-    for t in txns:
-        for item in t.items:
-            pid = item.product_id
-            if pid not in product_stats:
-                product_stats[pid] = {"name": item.name, "qty": 0, "revenue": 0.0}
-            product_stats[pid]["qty"] += item.quantity
-            product_stats[pid]["revenue"] += line_revenue(item)
-
-    return sorted(
-        [
-            TopProduct(
-                product_id=pid,
-                name=v["name"],
-                quantity_sold=v["qty"],
-                revenue=round(v["revenue"], 2),
-            )
-            for pid, v in product_stats.items()
-        ],
-        key=lambda x: x.revenue,
-        reverse=True,
-    )[:10]
+    return [
+        TopProduct(
+            product_id=row["_id"],
+            name=row["name"],
+            quantity_sold=int(row["qty"]),
+            revenue=round(float(row["revenue"]), 2),
+        )
+        for row in rows
+    ]
 
 
 @router.get("/recent-transactions", response_model=list)
@@ -227,18 +261,39 @@ async def get_sales_by_category(
     _: User = Depends(get_current_user),
 ):
     start, end = parse_date_range(start_date, end_date)
-    txns = await fetch_transactions(start, end)
-    product_cache = await build_product_cache(collect_product_ids(txns))
-    category_stats: dict[str, dict] = {}
+    rows = await Transaction.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "created_at": {"$gte": start, "$lte": end},
+                "status": {"$ne": TransactionStatus.voided.value},
+            }
+        },
+        {"$unwind": "$items"},
+        {
+            "$group": {
+                "_id": "$items.product_id",
+                "qty": {"$sum": "$items.quantity"},
+                "revenue": {
+                    "$sum": {
+                        "$subtract": [
+                            {"$multiply": ["$items.price", "$items.quantity"]},
+                            {"$multiply": [{"$ifNull": ["$items.discount", 0]}, "$items.quantity"]},
+                        ]
+                    }
+                },
+            }
+        },
+    ]).to_list(None)
 
-    for t in txns:
-        for item in t.items:
-            product = product_cache.get(item.product_id)
-            cat = product.category if product else "Other"
-            if cat not in category_stats:
-                category_stats[cat] = {"revenue": 0.0, "count": 0}
-            category_stats[cat]["revenue"] += line_revenue(item)
-            category_stats[cat]["count"] += item.quantity
+    product_cache = await build_product_cache({r["_id"] for r in rows if r.get("_id")})
+    category_stats: dict[str, dict] = {}
+    for row in rows:
+        product = product_cache.get(row["_id"])
+        cat = product.category if product else "Other"
+        if cat not in category_stats:
+            category_stats[cat] = {"revenue": 0.0, "count": 0}
+        category_stats[cat]["revenue"] += float(row["revenue"] or 0)
+        category_stats[cat]["count"] += int(row["qty"] or 0)
 
     return [
         SalesByCategory(category=cat, revenue=round(v["revenue"], 2), count=v["count"])
