@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.auth.dependencies import get_current_user, require_manager_or_above, require_admin_only
 from app.models.discount_rule import DiscountRule, DiscountRuleType
@@ -95,8 +95,12 @@ async def evaluate_cart_discounts(
 @router.post("", response_model=DiscountRuleResponse, status_code=status.HTTP_201_CREATED)
 async def create_discount_rule(
     body: DiscountRuleCreate,
+    request: Request,
     current_user: User = Depends(require_manager_or_above),
 ):
+    from app.models.audit_log import AuditModule
+    from app.services.audit import log_audit
+
     _validate_rule_payload(
         body.rule_type,
         product_ids=body.product_ids,
@@ -105,6 +109,8 @@ async def create_discount_rule(
         buy_qty=body.buy_qty,
         get_qty=body.get_qty,
     )
+    if body.starts_at and body.ends_at and body.starts_at > body.ends_at:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="starts_at cannot be after ends_at")
     if body.code:
         existing = await DiscountRule.find_one(DiscountRule.code == body.code.strip().upper())
         if existing:
@@ -116,6 +122,15 @@ async def create_discount_rule(
         data["category"] = ""
     rule = DiscountRule(**data)
     await rule.insert()
+    await log_audit(
+        module=AuditModule.discounts,
+        action="create",
+        user=current_user,
+        request=request,
+        entity_type="discount_rule",
+        entity_id=str(rule.id),
+        new={"name": rule.name, "rule_type": rule.rule_type.value, "value": rule.value, "code": rule.code},
+    )
     return _to_response(rule)
 
 
@@ -123,11 +138,16 @@ async def create_discount_rule(
 async def update_discount_rule(
     rule_id: str,
     body: DiscountRuleUpdate,
+    request: Request,
     current_user: User = Depends(require_manager_or_above),
 ):
+    from app.models.audit_log import AuditModule
+    from app.services.audit import log_audit
+
     rule = await DiscountRule.get(rule_id)
     if not rule:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Discount rule not found")
+    before = {"name": rule.name, "rule_type": rule.rule_type.value, "value": rule.value, "is_active": rule.is_active}
     data = {k: v for k, v in body.model_dump().items() if v is not None}
     if "code" in data:
         code = (data["code"] or "").strip().upper()
@@ -142,6 +162,10 @@ async def update_discount_rule(
     merged_value = data.get("value", rule.value)
     merged_buy = data.get("buy_qty", getattr(rule, "buy_qty", 1) or 1)
     merged_get = data.get("get_qty", getattr(rule, "get_qty", 1) or 1)
+    merged_start = data.get("starts_at", rule.starts_at)
+    merged_end = data.get("ends_at", rule.ends_at)
+    if merged_start and merged_end and merged_start > merged_end:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="starts_at cannot be after ends_at")
     _validate_rule_payload(
         merged_type,
         product_ids=merged_products,
@@ -156,15 +180,39 @@ async def update_discount_rule(
     data["updated_at"] = datetime.now(timezone.utc)
     await rule.set(data)
     refreshed = await DiscountRule.get(rule_id)
+    await log_audit(
+        module=AuditModule.discounts,
+        action="update",
+        user=current_user,
+        request=request,
+        entity_type="discount_rule",
+        entity_id=rule_id,
+        previous=before,
+        new={"name": refreshed.name, "rule_type": refreshed.rule_type.value, "value": refreshed.value, "is_active": refreshed.is_active} if refreshed else None,
+    )
     return _to_response(refreshed)  # type: ignore[arg-type]
 
 
 @router.delete("/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_discount_rule(
     rule_id: str,
+    request: Request,
     current_user: User = Depends(require_admin_only),
 ):
+    from app.models.audit_log import AuditModule
+    from app.services.audit import log_audit
+
     rule = await DiscountRule.get(rule_id)
     if not rule:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Discount rule not found")
+    before = {"name": rule.name, "rule_type": rule.rule_type.value, "value": rule.value}
     await rule.delete()
+    await log_audit(
+        module=AuditModule.discounts,
+        action="delete",
+        user=current_user,
+        request=request,
+        entity_type="discount_rule",
+        entity_id=rule_id,
+        previous=before,
+    )

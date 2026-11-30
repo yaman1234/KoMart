@@ -54,7 +54,7 @@ function brandingFooterHtml(branding?: ReceiptBranding): string {
 }
 
 const RECEIPT_WIDTH_MM = 80;
-const THERMAL_FONT = 'courier';
+const THERMAL_FONT = 'helvetica';
 
 /** Escape text for safe HTML insertion */
 export function escapeHtml(text: string): string {
@@ -69,7 +69,7 @@ const RECEIPT_PRINT_STYLES = `
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {
     width: ${RECEIPT_WIDTH_MM}mm;
-    font-family: 'Courier New', Courier, monospace;
+    font-family: 'Arial', 'Helvetica Neue', Helvetica, sans-serif;
     font-size: 12px;
     line-height: 1.25;
     color: #000 !important;
@@ -97,15 +97,15 @@ const RECEIPT_PRINT_STYLES = `
   tbody   { height: auto !important; }
   tr      { height: auto !important; }
   th, td  {
-    padding: 1px 1px !important;
-    line-height: 1.15 !important;
+    padding: 2px 1px !important;
+    line-height: 1.2 !important;
     vertical-align: top;
-    font-size: 11px;
+    font-size: 11.5px;
     word-wrap: break-word;
   }
   th      { font-weight: bold; border-bottom: 1px solid #000; padding-bottom: 2px !important; }
   .sn   { width: 7%; text-align: left; }
-  .name { width: 35%; text-align: left; }
+  .name { width: 35%; text-align: left; font-weight: 600; }
   .qty  { width: 10%; text-align: center; }
   .uom  { width: 12%; text-align: center; }
   .rate { width: 18%; text-align: right; }
@@ -156,7 +156,7 @@ export function buildReceiptHtml(txn: Transaction, tendered?: number, branding?:
     const uom = escapeHtml(uomLabel(item.sellUom || item.uom || '') || '—');
     const subtitle = formatReceiptConversionSubtitle(item.sellUom, item.unitFactor, item.uom ?? '');
     const subtitleHtml = subtitle
-      ? `<div style="font-size:10px;line-height:1.1;margin-top:1px;color:#555">${escapeHtml(subtitle)}</div>`
+      ? `<div style="font-size:10px;line-height:1.15;margin-top:1px;color:#000;font-weight:400">${escapeHtml(subtitle)}</div>`
       : '';
     return `<tr><td class="sn">${idx + 1}</td><td class="name">${name}${subtitleHtml}</td><td class="qty">${qty}</td><td class="uom">${uom}</td><td class="rate">${price.toFixed(2)}</td><td class="amt">${(price * qty).toFixed(2)}</td></tr>`;
   }).join('');
@@ -507,14 +507,16 @@ export function downloadReceiptPdf(txn: Transaction, tendered?: number, branding
     }
 
     if (line.kind === 'item') {
-      doc.setFontSize(8);
-      doc.setFont(THERMAL_FONT, 'normal');
+      doc.setFontSize(8.5);
       const nameLines = doc.splitTextToSize(line.name, nameMaxW) as string[];
       const first = nameLines[0] ?? '';
+      doc.setFont(THERMAL_FONT, 'normal');
       if (line.sn) {
         doc.text(line.sn, snX, y);
       }
+      doc.setFont(THERMAL_FONT, 'bold');
       doc.text(first, nameX, y);
+      doc.setFont(THERMAL_FONT, 'normal');
       doc.text(line.qty, qtyX, y, { align: 'right' });
       doc.text(line.uom, uomX, y, { align: 'center' });
       doc.text(line.rate, rateX, y, { align: 'right' });

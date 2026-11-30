@@ -86,6 +86,25 @@ export function InventoryDetailPage() {
         row.receivedQuantity == null ? '—' : formatStockQty(row.receivedQuantity, item.uom ?? ''),
     },
     {
+      id: 'adjustedQty',
+      label: 'Adjusted Qty',
+      align: 'right',
+      render: (row) => {
+        const adj = row.adjustedQuantity ?? 0;
+        if (adj === 0) return '—';
+        const formatted = formatStockQty(Math.abs(adj), item.uom ?? '');
+        return (
+          <Typography
+            component="span"
+            variant="body2"
+            sx={{ fontWeight: 600, color: adj > 0 ? 'success.main' : 'error.main' }}
+          >
+            {adj > 0 ? `+${formatted}` : `-${formatted}`}
+          </Typography>
+        );
+      },
+    },
+    {
       id: 'qty',
       label: 'Remaining Qty',
       align: 'right',

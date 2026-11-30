@@ -25,6 +25,7 @@ import LocalShippingIcon from "@mui/icons-material/LocalShipping";
 import BlockIcon from "@mui/icons-material/Block";
 
 import { StatCard } from "@/components/common/StatCard";
+import { NepaliAwareDatePicker } from "@/components/common/NepaliAwareDatePicker";
 
 import { useNavigate } from "react-router-dom";
 
@@ -137,12 +138,14 @@ export function PurchaseOrdersPage() {
       pageSize: pageSizeParam(10),
       status: enumParam(["", ...PO_STATUS_OPTIONS] as const, ""),
       paymentStatus: enumParam(["", ...PO_PAYMENT_OPTIONS] as const, ""),
+      startDate: stringParam(""),
+      endDate: stringParam(""),
       sortBy: stringParam("createdAt"),
       sortOrder: enumParam(["asc", "desc"] as const, "desc"),
     },
   });
 
-  const { search, page, pageSize, status, paymentStatus, sortBy, sortOrder } = filters;
+  const { search, page, pageSize, status, paymentStatus, startDate, endDate, sortBy, sortOrder } = filters;
 
 
 
@@ -166,6 +169,10 @@ export function PurchaseOrdersPage() {
     status: status || undefined,
 
     paymentStatus: paymentStatus || undefined,
+
+    startDate: startDate || undefined,
+
+    endDate: endDate || undefined,
 
     sortBy: SORT_KEY_MAP[sortBy] ?? "created_at",
 
@@ -695,6 +702,26 @@ export function PurchaseOrdersPage() {
             </MenuItem>
           ))}
         </TextField>
+
+        <Box sx={{ width: 165 }}>
+          <NepaliAwareDatePicker
+            label="From"
+            value={startDate}
+            onChange={(d) => setFilters({ startDate: d, page: 0 })}
+            size="small"
+            fullWidth
+          />
+        </Box>
+
+        <Box sx={{ width: 165 }}>
+          <NepaliAwareDatePicker
+            label="To"
+            value={endDate}
+            onChange={(d) => setFilters({ endDate: d, page: 0 })}
+            size="small"
+            fullWidth
+          />
+        </Box>
 
         <Button
           size="small"

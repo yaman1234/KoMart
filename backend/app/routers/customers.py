@@ -1,5 +1,5 @@
 import re
-from fastapi import APIRouter, HTTPException, status, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from math import ceil
 
 from app.auth.dependencies import get_current_user
@@ -72,9 +72,21 @@ async def list_customers(
 
 
 @router.post("", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
-async def create_customer(body: CustomerCreate, _: User = Depends(get_current_user)):
+async def create_customer(body: CustomerCreate, request: Request, current_user: User = Depends(get_current_user)):
+    from app.models.audit_log import AuditModule
+    from app.services.audit import log_audit
+
     customer = Customer(**body.model_dump())
     await customer.insert()
+    await log_audit(
+        module=AuditModule.customers,
+        action="create",
+        user=current_user,
+        request=request,
+        entity_type="customer",
+        entity_id=str(customer.id),
+        new={"name": customer.name, "phone": customer.phone, "email": customer.email},
+    )
     return _to_response(customer)
 
 
@@ -102,38 +114,44 @@ async def get_customer(customer_id: str, _: User = Depends(get_current_user)):
 
 
 @router.get("/{customer_id}/transactions", response_model=list[TransactionResponse])
-async def get_customer_transactions(customer_id: str, _: User = Depends(get_current_user)):
-    txns = await Transaction.find(
-        Transaction.customer_id == customer_id
-    ).sort("-created_at").to_list()
-    return [
-        TransactionResponse(
-            id=str(t.id),
-            transaction_number=t.transaction_number,
-            customer_id=t.customer_id,
-            customer_name=t.customer_name,
-            items=t.items,
-            subtotal=t.subtotal,
-            discount=t.discount,
-            tax=t.tax,
-            loyalty_points_redeemed=t.loyalty_points_redeemed,
-            total=t.total,
-            payment_method=t.payment_method,
-            created_by=t.created_by,
-            created_at=t.created_at.isoformat(),
-        )
-        for t in txns
-    ]
+async def get_customer_transactions(customer_id: str, current_user: User = Depends(get_current_user)):
+    from app.models.user import UserRole
+    from app.services.sales import _to_response as _txn_to_response
+
+    filters: list = [Transaction.customer_id == customer_id]
+    if current_user.role == UserRole.cashier:
+        filters.append(Transaction.cashier_id == str(current_user.id))
+    txns = await Transaction.find(*filters).sort("-created_at").to_list()
+    return [_txn_to_response(t) for t in txns]
 
 
 @router.patch("/{customer_id}", response_model=CustomerResponse)
 async def update_customer(
-    customer_id: str, body: CustomerUpdate, _: User = Depends(get_current_user)
+    customer_id: str,
+    body: CustomerUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_user),
 ):
+    from datetime import datetime, timezone
+    from app.models.audit_log import AuditModule
+    from app.services.audit import log_audit
+
     customer = await Customer.get(customer_id)
     if not customer:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Customer not found")
+    before = {"name": customer.name, "phone": customer.phone, "email": customer.email}
     update_data = {k: v for k, v in body.model_dump().items() if v is not None}
     if update_data:
+        update_data["updated_at"] = datetime.now(timezone.utc)
         await customer.set(update_data)
+        await log_audit(
+            module=AuditModule.customers,
+            action="update",
+            user=current_user,
+            request=request,
+            entity_type="customer",
+            entity_id=customer_id,
+            previous=before,
+            new={k: v for k, v in update_data.items() if k != "updated_at"},
+        )
     return _to_response(customer)

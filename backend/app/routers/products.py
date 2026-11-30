@@ -188,6 +188,10 @@ async def _apply_product_update(
     """Merge update onto product, resolve FKs, recompute pricing. Returns update_data dict."""
     fields = body_field_names or {k for k, v in body.model_dump().items() if v is not None}
     update_data = {k: v for k, v in body.model_dump().items() if v is not None}
+    if "barcode" in fields:
+        norm_bc = _normalize_barcode(update_data.get("barcode"))
+        await _assert_unique_barcode(norm_bc, exclude_id=str(product.id))
+        update_data["barcode"] = norm_bc
 
     buy = update_data.get("buy_uom", product.buy_uom)
     uom = update_data.get("uom", product.uom)
@@ -433,6 +437,7 @@ async def create_product(
         raise HTTPException(status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
     if await Product.find_one(Product.sku == sku):
         raise HTTPException(status.HTTP_409_CONFLICT, detail="SKU already exists")
+    await _assert_unique_barcode(body.barcode)
     await _assert_sku_not_other_barcode(sku)
     await _assert_unique_product_name(body.name)
     supplier_name = ""
@@ -441,6 +446,7 @@ async def create_product(
         supplier_name = supplier.name
     data = body.model_dump()
     data["sku"] = sku
+    data["barcode"] = _normalize_barcode(data.get("barcode"))
     category = data.pop("category", None)
     cat_id, cat_name = await resolve_category_fields(
         category_id=data.pop("category_id", None) or None,
@@ -455,7 +461,7 @@ async def create_product(
     pricing = compute_product_pricing(product)
     for key, value in pricing.items():
         setattr(product, key, value)
-    await product.insert()
+    await _insert_product(product)
 
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     cost_eff = (body.cost_price_effective_from or "").strip() or today
@@ -536,6 +542,7 @@ async def bulk_create_products(
             if await Product.find_one(Product.sku == sku):
                 errors.append(ProductBulkCreateError(row=item.row, sku=sku, detail="SKU already exists"))
                 continue
+            await _assert_unique_barcode(item.barcode)
             await _assert_sku_not_other_barcode(sku)
             await _assert_unique_product_name(item.name)
             if name_key:
@@ -720,6 +727,8 @@ async def update_product(
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Product not found")
     before = product_snapshot(product)
     body_fields = {k for k, v in body.model_dump().items() if v is not None}
+    if "barcode" in body_fields:
+        await _assert_unique_barcode(body.barcode, exclude_id=product_id)
 
     if "cost_price" in body_fields and body.cost_price is not None and body.cost_price != product.cost_price:
         if not (body.cost_price_effective_from or "").strip():

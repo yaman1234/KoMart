@@ -41,13 +41,18 @@ import CancelIcon from '@mui/icons-material/Cancel';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import FileDownloadIcon from '@mui/icons-material/FileDownload';
+import HistoryIcon from '@mui/icons-material/History';
+import RestartAltIcon from '@mui/icons-material/RestartAlt';
+import dayjs from 'dayjs';
 import * as XLSX from 'xlsx';
 
 import { useAuthStore } from '@/store';
+import { NepaliAwareDatePicker } from '@/components/common/NepaliAwareDatePicker';
 import {
   useAttendanceLiveRoster,
   useAttendanceSummary,
   useAttendanceMyHistory,
+  useAttendanceRecords,
   useRegularizeAttendance,
   useShifts,
   useCreateShift,
@@ -62,7 +67,7 @@ import {
   useReviewLeave,
   useCancelLeave,
 } from '@/hooks/useAttendance';
-import { useUsers } from '@/hooks/useUsers';
+import { useAssignableUsers } from '@/hooks/useAssignableUsers';
 import { showSuccess, showError, showWarning } from '@/utils/toast';
 import { formatNepalTime, toNepalDateTimeInputString, nepalDateTimeInputToUtcIso } from '@/utils';
 import type {
@@ -104,16 +109,36 @@ export function AttendancePage() {
   const user = useAuthStore((s) => s.user);
   const isManagerOrAdmin = user?.role === 'admin' || user?.role === 'manager';
 
-  const [activeTab, setActiveTab] = useState(isManagerOrAdmin ? 0 : 1);
+  const [activeTab, setActiveTab] = useState(0);
+
+  // Historic Records & My Timesheet filters
+  const [histStartDate, setHistStartDate] = useState(dayjs().subtract(14, 'day').format('YYYY-MM-DD'));
+  const [histEndDate, setHistEndDate] = useState(dayjs().format('YYYY-MM-DD'));
+  const [histUserId, setHistUserId] = useState('');
+  const [histStatus, setHistStatus] = useState('');
+  const [myHistoryMonth, setMyHistoryMonth] = useState('');
 
   // Queries
   const { data: roster = [], isLoading: rosterLoading } = useAttendanceLiveRoster(undefined, isManagerOrAdmin);
   const { data: summary } = useAttendanceSummary(undefined, isManagerOrAdmin);
-  const { data: myHistory = [], isLoading: historyLoading } = useAttendanceMyHistory();
+  const { data: historicRecords = [], isLoading: historicLoading } = useAttendanceRecords(
+    {
+      startDate: histStartDate || undefined,
+      endDate: histEndDate || undefined,
+      userId: histUserId || undefined,
+      status: histStatus || undefined,
+      limit: 200,
+    },
+    isManagerOrAdmin && activeTab === 1,
+  );
+  const { data: myHistory = [], isLoading: historyLoading } = useAttendanceMyHistory(
+    myHistoryMonth || undefined,
+    31,
+  );
   const { data: shifts = [] } = useShifts();
-  const { data: assignments = [] } = useShiftAssignments();
+  const { data: assignments = [] } = useShiftAssignments(undefined, isManagerOrAdmin);
   const { data: leaves = [], isLoading: leavesLoading } = useLeaves();
-  const { data: users = [] } = useUsers();
+  const { data: users = [] } = useAssignableUsers({ enabled: isManagerOrAdmin });
 
   // Mutations
   const regularizeMutation = useRegularizeAttendance();
@@ -453,6 +478,7 @@ export function AttendancePage() {
           sx={{ borderBottom: 1, borderColor: 'divider' }}
         >
           {isManagerOrAdmin && <Tab icon={<AccessTimeIcon />} iconPosition="start" label="Live Floor Roster" />}
+          {isManagerOrAdmin && <Tab icon={<HistoryIcon />} iconPosition="start" label="Attendance History" />}
           <Tab icon={<CalendarMonthIcon />} iconPosition="start" label="My Timesheet" />
           <Tab icon={<EventAvailableIcon />} iconPosition="start" label="Leave Management" />
           {isManagerOrAdmin && <Tab icon={<ScheduleIcon />} iconPosition="start" label="Shifts & Rostering" />}
@@ -658,14 +684,215 @@ export function AttendancePage() {
         </Box>
       )}
 
-      {/* Tab 1: My Timesheet */}
-      {activeTab === (isManagerOrAdmin ? 1 : 0) && (
+      {/* Tab 1: Historic Attendance Records (Manager/Admin) */}
+      {isManagerOrAdmin && activeTab === 1 && (
         <Box>
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5 }}>
+          <Paper variant="outlined" sx={{ p: 2, mb: 2, borderRadius: 2 }}>
+            <Grid container spacing={1.5} sx={{ alignItems: 'center' }}>
+              <Grid size={{ xs: 12, sm: 6, md: 2.5 }}>
+                <NepaliAwareDatePicker
+                  label="From"
+                  value={histStartDate}
+                  onChange={setHistStartDate}
+                  size="small"
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 2.5 }}>
+                <NepaliAwareDatePicker
+                  label="To"
+                  value={histEndDate}
+                  onChange={setHistEndDate}
+                  size="small"
+                  fullWidth
+                />
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 2.5 }}>
+                <TextField
+                  select
+                  label="Employee"
+                  size="small"
+                  fullWidth
+                  value={histUserId}
+                  onChange={(e) => setHistUserId(e.target.value)}
+                >
+                  <MenuItem value="">All Staff</MenuItem>
+                  {users.map((u) => (
+                    <MenuItem key={u.id} value={u.id}>
+                      {u.name} ({u.role})
+                    </MenuItem>
+                  ))}
+                </TextField>
+              </Grid>
+              <Grid size={{ xs: 12, sm: 6, md: 2 }}>
+                <TextField
+                  select
+                  label="Status"
+                  size="small"
+                  fullWidth
+                  value={histStatus}
+                  onChange={(e) => setHistStatus(e.target.value)}
+                >
+                  <MenuItem value="">All Statuses</MenuItem>
+                  <MenuItem value="present">Present</MenuItem>
+                  <MenuItem value="late">Late</MenuItem>
+                  <MenuItem value="half_day">Half Day</MenuItem>
+                  <MenuItem value="on_leave">On Leave</MenuItem>
+                  <MenuItem value="absent">Absent</MenuItem>
+                </TextField>
+              </Grid>
+              <Grid size={{ xs: 12, md: 2.5 }} sx={{ display: 'flex', gap: 1, justifyContent: { md: 'flex-end' } }}>
+                <Button
+                  size="small"
+                  variant="outlined"
+                  startIcon={<RestartAltIcon />}
+                  onClick={() => {
+                    setHistStartDate(dayjs().subtract(14, 'day').format('YYYY-MM-DD'));
+                    setHistEndDate(dayjs().format('YYYY-MM-DD'));
+                    setHistUserId('');
+                    setHistStatus('');
+                  }}
+                >
+                  Reset
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<FileDownloadIcon />}
+                  onClick={() => {
+                    if (historicRecords.length === 0) {
+                      showWarning('No attendance records to export.');
+                      return;
+                    }
+                    const rows = historicRecords.map((r) => ({
+                      Date: r.date,
+                      Employee: r.userName,
+                      Role: r.userRole.toUpperCase(),
+                      Shift: r.shiftName || 'Standard',
+                      Status: r.status.toUpperCase(),
+                      'Clock In': r.clockIn ? formatTime(r.clockIn) : '-',
+                      'Clock Out': r.clockOut ? formatTime(r.clockOut) : '-',
+                      'Late (mins)': r.lateMinutes || 0,
+                      'Break (mins)': r.totalBreakMinutes || 0,
+                      'Work Time': r.effectiveWorkMinutes > 0 ? formatDuration(r.effectiveWorkMinutes) : '-',
+                      Notes: r.notes || '',
+                    }));
+                    const ws = XLSX.utils.json_to_sheet(rows);
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, ws, 'Attendance History');
+                    XLSX.writeFile(wb, `KoMart_Attendance_History_${histStartDate || 'all'}_to_${histEndDate || 'now'}.xlsx`);
+                    showSuccess('Attendance history exported to Excel successfully!');
+                  }}
+                >
+                  Export
+                </Button>
+              </Grid>
+            </Grid>
+          </Paper>
+
+          <Typography variant="subtitle2" color="text.secondary" sx={{ mb: 1 }}>
+            Showing {historicRecords.length} historic record{historicRecords.length === 1 ? '' : 's'}
+          </Typography>
+
+          <TableContainer component={Paper} sx={{ borderRadius: 2 }}>
+            <Table size="small">
+              <TableHead sx={{ bgcolor: 'action.hover' }}>
+                <TableRow>
+                  <TableCell sx={{ fontWeight: 600 }}>Date</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Employee</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Role</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Shift</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Clock In</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Clock Out</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Break</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Work Duration</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Status</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }}>Notes</TableCell>
+                  <TableCell sx={{ fontWeight: 600 }} align="right">Actions</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {historicLoading ? (
+                  <TableRow>
+                    <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
+                      <CircularProgress size={24} />
+                    </TableCell>
+                  </TableRow>
+                ) : historicRecords.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={11} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                      No attendance records found for the selected filters.
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  historicRecords.map((r) => (
+                    <TableRow key={r.id} hover>
+                      <TableCell sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}>{r.date}</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>{r.userName}</TableCell>
+                      <TableCell>
+                        <Chip label={r.userRole} size="small" variant="outlined" />
+                      </TableCell>
+                      <TableCell>{r.shiftName || 'Standard'}</TableCell>
+                      <TableCell>
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+                          <Typography variant="body2">{formatTime(r.clockIn)}</Typography>
+                          {r.lateMinutes > 0 && (
+                            <Chip
+                              label={`+${r.lateMinutes}m`}
+                              color="warning"
+                              size="small"
+                              sx={{ height: 20 }}
+                            />
+                          )}
+                        </Box>
+                      </TableCell>
+                      <TableCell>{formatTime(r.clockOut)}</TableCell>
+                      <TableCell>{r.totalBreakMinutes > 0 ? `${r.totalBreakMinutes}m` : '—'}</TableCell>
+                      <TableCell sx={{ fontWeight: 600 }}>
+                        {r.effectiveWorkMinutes > 0 ? formatDuration(r.effectiveWorkMinutes) : '—'}
+                      </TableCell>
+                      <TableCell>{getStatusChip(r.status)}</TableCell>
+                      <TableCell sx={{ color: 'text.secondary', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {r.notes || '—'}
+                      </TableCell>
+                      <TableCell align="right">
+                        <Tooltip title="Regularize / Edit Punch">
+                          <IconButton size="small" onClick={() => handleOpenRegularize(r)}>
+                            <EditIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Box>
+      )}
+
+      {/* Tab 2 (or 0 for staff): My Timesheet */}
+      {activeTab === (isManagerOrAdmin ? 2 : 0) && (
+        <Box>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5, mb: 1.5 }}>
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>
               Monthly Timesheet Records
             </Typography>
-            <Button
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+              <TextField
+                label="Filter Month"
+                type="month"
+                size="small"
+                value={myHistoryMonth}
+                onChange={(e) => setMyHistoryMonth(e.target.value)}
+                slotProps={{ inputLabel: { shrink: true } }}
+              />
+              {myHistoryMonth && (
+                <Button size="small" onClick={() => setMyHistoryMonth('')}>
+                  Clear
+                </Button>
+              )}
+              <Button
               variant="outlined"
               size="small"
               startIcon={<FileDownloadIcon />}
@@ -694,6 +921,7 @@ export function AttendancePage() {
             >
               Export Timesheet (Excel)
             </Button>
+            </Box>
           </Box>
           <TableContainer component={Paper} sx={{ borderRadius: 2 }}>
             <Table size="small">
@@ -746,8 +974,8 @@ export function AttendancePage() {
         </Box>
       )}
 
-      {/* Tab 2: Leave Management */}
-      {activeTab === (isManagerOrAdmin ? 2 : 1) && (
+      {/* Tab 3 (or 1 for staff): Leave Management */}
+      {activeTab === (isManagerOrAdmin ? 3 : 1) && (
         <Box>
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
             <Button
@@ -851,8 +1079,8 @@ export function AttendancePage() {
         </Box>
       )}
 
-      {/* Tab 3: Shifts & Rostering (Manager/Admin) */}
-      {isManagerOrAdmin && activeTab === 3 && (
+      {/* Tab 4: Shifts & Rostering (Manager/Admin) */}
+      {isManagerOrAdmin && activeTab === 4 && (
         <Box>
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1.5, mb: 2 }}>
             <Button

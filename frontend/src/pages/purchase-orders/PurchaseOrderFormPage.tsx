@@ -28,6 +28,7 @@ import { useStoreSettings } from '@/hooks/useSettings';
 import {
   useCreatePurchaseOrder,
   usePurchaseOrder,
+  usePurchaseOrders,
   useUpdatePurchaseOrder,
 } from '@/hooks/usePurchaseOrders';
 import { formatCurrency, canManagePurchaseOrders, navigateBack } from '@/utils';
@@ -121,6 +122,27 @@ export function PurchaseOrderFormPage() {
   const [formLoaded, setFormLoaded] = useState(false);
 
   const { data: existingPo, isLoading: poLoading, isError: poError } = usePurchaseOrder(id ?? '');
+  const { data: recentPosData } = usePurchaseOrders(
+    {
+      page: 1,
+      pageSize: 20,
+      sortBy: 'created_at',
+      sortOrder: 'desc',
+      lean: true,
+      includeSummary: false,
+      ...(supplierId ? { supplierId } : {}),
+    },
+    { enabled: !isEdit },
+  );
+  const lastBillNumber =
+    recentPosData?.data?.find((p) => p.billNumber?.trim())?.billNumber?.trim() ?? '';
+  const suggestedNextBillNumber = (() => {
+    const m = lastBillNumber.match(/^(.*?)(\d+)$/);
+    if (!m) return '';
+    const [, prefix, digits] = m;
+    const next = String(Number(digits) + 1).padStart(digits.length, '0');
+    return `${prefix}${next}`;
+  })();
   const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
   const { index: catalogIndex, products: catalogProducts, isLoading: catalogLoading } = useProductCatalog();
   const { data: assignableUsers = [] } = useAssignableUsers();
@@ -519,9 +541,37 @@ export function PurchaseOrderFormPage() {
             fullWidth
             value={billNumber}
             onChange={(e) => setBillNumber(e.target.value)}
-            placeholder="Optional supplier invoice / bill no"
-            sx={{ mb: 1.5 }}
+            placeholder={
+              !isEdit && lastBillNumber
+                ? `Optional (last bill no: ${lastBillNumber})`
+                : 'Optional supplier invoice / bill no'
+            }
+            sx={{ mb: !isEdit && lastBillNumber ? 0.75 : 1.5 }}
           />
+          {!isEdit && lastBillNumber && (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', mb: 1.5 }}>
+              <Typography variant="caption" color="text.secondary">
+                Last bill no:
+              </Typography>
+              <Chip
+                size="small"
+                variant="outlined"
+                label={lastBillNumber}
+                onClick={() => setBillNumber(lastBillNumber)}
+                sx={{ cursor: 'pointer', height: 22 }}
+              />
+              {suggestedNextBillNumber && suggestedNextBillNumber !== lastBillNumber && (
+                <Chip
+                  size="small"
+                  color="primary"
+                  variant="outlined"
+                  label={`Next: ${suggestedNextBillNumber}`}
+                  onClick={() => setBillNumber(suggestedNextBillNumber)}
+                  sx={{ cursor: 'pointer', height: 22 }}
+                />
+              )}
+            </Box>
+          )}
           <Box>
             <Button
               component="label"

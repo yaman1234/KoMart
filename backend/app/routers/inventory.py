@@ -89,7 +89,7 @@ def _adjustment_response(adj: StockAdjustment) -> StockAdjustmentResponse:
     )
 
 
-def _batch_response(batch: InventoryBatch) -> BatchResponse:
+def _batch_response(batch: InventoryBatch, adjusted_quantity: int = 0) -> BatchResponse:
     received_qty = getattr(batch, "received_quantity", None)
     return BatchResponse(
         id=str(batch.id),
@@ -97,6 +97,7 @@ def _batch_response(batch: InventoryBatch) -> BatchResponse:
         batch_number=batch.batch_number,
         quantity=batch.quantity,
         received_quantity=received_qty if received_qty is not None else None,
+        adjusted_quantity=adjusted_quantity,
         unit_cost=getattr(batch, "unit_cost", 0.0) or 0.0,
         expiry_date=batch.expiry_date,
         purchase_order_id=batch.purchase_order_id,
@@ -104,9 +105,14 @@ def _batch_response(batch: InventoryBatch) -> BatchResponse:
     )
 
 
-async def _item_response(product: Product, batches: list[InventoryBatch]) -> InventoryItemResponse:
+async def _item_response(
+    product: Product,
+    batches: list[InventoryBatch],
+    adjusted_by_batch: dict[str, int] | None = None,
+) -> InventoryItemResponse:
     active_batches = [batch for batch in batches if batch.quantity > 0]
     stock = sum(b.quantity for b in batches)
+    adj_map = adjusted_by_batch or {}
     return InventoryItemResponse(
         id=str(product.id),
         name=product.name,
@@ -122,7 +128,7 @@ async def _item_response(product: Product, batches: list[InventoryBatch]) -> Inv
         uom=product.uom or "pcs",
         buy_uom=getattr(product, "buy_uom", None) or product.uom or "pcs",
         units_per_buy_uom=getattr(product, "units_per_buy_uom", None) or 1,
-        batches=[_batch_response(batch) for batch in batches],
+        batches=[_batch_response(batch, adj_map.get(str(batch.id), 0)) for batch in batches],
         batch_count=len(active_batches),
         nearest_expiry=nearest_expiry(batches),
     )
@@ -241,7 +247,25 @@ async def get_inventory_item(
     if not product or not product.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Product not found")
     batches = await get_sorted_batches(product_id)
-    return await _item_response(product, batches)
+    adj_types = [
+        AdjustmentType.adjustment.value,
+        AdjustmentType.damaged.value,
+        AdjustmentType.correction.value,
+        AdjustmentType.internal_use.value,
+    ]
+    adj_col = StockAdjustment.get_motor_collection()
+    adj_rows = await adj_col.aggregate([
+        {
+            "$match": {
+                "product_id": product_id,
+                "batch_id": {"$nin": [None, ""]},
+                "type": {"$in": adj_types},
+            }
+        },
+        {"$group": {"_id": "$batch_id", "total": {"$sum": "$quantity"}}},
+    ]).to_list(length=None)
+    adjusted_by_batch = {str(r["_id"]): int(r["total"]) for r in adj_rows if r.get("_id")}
+    return await _item_response(product, batches, adjusted_by_batch)
 
 
 @router.post("/batches", response_model=BatchResponse, status_code=status.HTTP_201_CREATED)

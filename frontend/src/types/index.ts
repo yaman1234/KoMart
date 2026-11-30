@@ -918,6 +918,10 @@ export interface InventoryBatch {
 
 
 
+  adjustedQuantity?: number;
+
+
+
   unitCost?: number;
 
 

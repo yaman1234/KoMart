@@ -62,7 +62,7 @@ export function useAttendanceSummary(date?: string, enabled = true) {
 }
 
 export function useAttendanceRecords(
-  params?: { date?: string; userId?: string; status?: string; limit?: number },
+  params?: { date?: string; startDate?: string; endDate?: string; userId?: string; status?: string; limit?: number },
   enabled = true,
 ) {
   return useQuery({
@@ -123,10 +123,11 @@ export function useDeleteShift() {
   });
 }
 
-export function useShiftAssignments(userId?: string) {
+export function useShiftAssignments(userId?: string, enabled = true) {
   return useQuery({
     queryKey: QUERY_KEYS.shiftAssignments(userId),
     queryFn: () => attendanceService.listShiftAssignments(userId),
+    enabled,
     staleTime: STALE_TIME.standard,
   });
 }

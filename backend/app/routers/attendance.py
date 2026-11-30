@@ -403,21 +403,28 @@ async def get_attendance_summary(
 @router.get("/records", response_model=List[AttendanceRecordResponse])
 async def list_attendance_records(
     date: Optional[str] = Query(None, description="YYYY-MM-DD"),
+    start_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
+    end_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     user_id: Optional[str] = Query(None),
     status_filter: Optional[AttendanceStatus] = Query(None, alias="status"),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(100, ge=1, le=500),
     _: User = Depends(require_manager_or_above),
 ):
     """List attendance records with filters for managers."""
     query = []
     if date:
         query.append(AttendanceRecord.date == date)
+    else:
+        if start_date:
+            query.append(AttendanceRecord.date >= start_date)
+        if end_date:
+            query.append(AttendanceRecord.date <= end_date)
     if user_id:
         query.append(AttendanceRecord.user_id == user_id)
     if status_filter:
         query.append(AttendanceRecord.status == status_filter)
 
-    records = await AttendanceRecord.find(*query).sort("-date").limit(limit).to_list()
+    records = await AttendanceRecord.find(*query).sort("-date", "user_name").limit(limit).to_list()
     return [to_attendance_record_response(r) for r in records]
 
 
@@ -429,7 +436,10 @@ async def regularize_attendance_record(
     manager: User = Depends(require_manager_or_above),
 ):
     """Regularize / manually adjust an attendance record with audit trail."""
-    record = await AttendanceRecord.get(record_id)
+    try:
+        record = await AttendanceRecord.get(record_id)
+    except Exception:
+        record = None
     if not record:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Attendance record not found")
 
@@ -450,6 +460,19 @@ async def regularize_attendance_record(
         record.status = body.status
 
     shift = await get_user_shift_for_date(record.user_id, record.date)
+    if body.clock_in is not None and record.clock_in is not None:
+        eval_status, late_mins = evaluate_punch_in(record.clock_in, shift)
+        record.late_minutes = late_mins
+        if body.status is None and record.clock_out is None:
+            record.status = eval_status
+    if body.clock_out is not None and record.clock_out is not None:
+        record.is_on_break = False
+        record.current_break_type = None
+        for b in record.breaks:
+            if b.end_time is None and b.start_time is not None:
+                b.end_time = record.clock_out
+                diff = int((ensure_utc(b.end_time) - ensure_utc(b.start_time)).total_seconds() // 60)
+                b.duration_minutes = max(0, diff)
     calculate_durations_and_status(record, shift)
 
     # If manager explicitly set status, prioritize manager's override

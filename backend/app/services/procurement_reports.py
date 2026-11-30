@@ -389,8 +389,10 @@ async def generate_inventory_health_report(
     reorder_candidates.sort(key=lambda x: x.estimated_reorder_cost, reverse=True)
 
     # 4. Near-Expiry & Expired Batches
-    today_str = date.today().isoformat()
-    cutoff_str = (date.today() + timedelta(days=expiry_days)).isoformat()
+    from app.services.time_nepal import today_npt
+    _today = today_npt()
+    today_str = _today.isoformat()
+    cutoff_str = (_today + timedelta(days=expiry_days)).isoformat()
     near_batches = (
         await InventoryBatch.find(
             InventoryBatch.quantity > 0,
@@ -592,7 +594,8 @@ async def generate_loss_audit_report(
     neg_margin_rows.sort(key=lambda x: x.gross_profit)
 
     # 4. Expired Stock Still In Inventory (past expiry date, qty > 0)
-    today_str = date.today().isoformat()
+    from app.services.time_nepal import today_npt
+    today_str = today_npt().isoformat()
     expired_batches = await InventoryBatch.find(
         InventoryBatch.quantity > 0,
         {"expiry_date": {"$lt": today_str, "$exists": True}},
