@@ -1,5 +1,5 @@
 import re
-from fastapi import APIRouter, HTTPException, status, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from math import ceil
 
 from app.auth.dependencies import get_current_user
@@ -72,9 +72,21 @@ async def list_customers(
 
 
 @router.post("", response_model=CustomerResponse, status_code=status.HTTP_201_CREATED)
-async def create_customer(body: CustomerCreate, _: User = Depends(get_current_user)):
+async def create_customer(body: CustomerCreate, request: Request, current_user: User = Depends(get_current_user)):
+    from app.models.audit_log import AuditModule
+    from app.services.audit import log_audit
+
     customer = Customer(**body.model_dump())
     await customer.insert()
+    await log_audit(
+        module=AuditModule.customers,
+        action="create",
+        user=current_user,
+        request=request,
+        entity_type="customer",
+        entity_id=str(customer.id),
+        new={"name": customer.name, "phone": customer.phone, "email": customer.email},
+    )
     return _to_response(customer)
 
 
@@ -115,12 +127,31 @@ async def get_customer_transactions(customer_id: str, current_user: User = Depen
 
 @router.patch("/{customer_id}", response_model=CustomerResponse)
 async def update_customer(
-    customer_id: str, body: CustomerUpdate, _: User = Depends(get_current_user)
+    customer_id: str,
+    body: CustomerUpdate,
+    request: Request,
+    current_user: User = Depends(get_current_user),
 ):
+    from datetime import datetime, timezone
+    from app.models.audit_log import AuditModule
+    from app.services.audit import log_audit
+
     customer = await Customer.get(customer_id)
     if not customer:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Customer not found")
+    before = {"name": customer.name, "phone": customer.phone, "email": customer.email}
     update_data = {k: v for k, v in body.model_dump().items() if v is not None}
     if update_data:
+        update_data["updated_at"] = datetime.now(timezone.utc)
         await customer.set(update_data)
+        await log_audit(
+            module=AuditModule.customers,
+            action="update",
+            user=current_user,
+            request=request,
+            entity_type="customer",
+            entity_id=customer_id,
+            previous=before,
+            new={k: v for k, v in update_data.items() if k != "updated_at"},
+        )
     return _to_response(customer)

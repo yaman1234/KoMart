@@ -154,7 +154,7 @@ async def _commit_writes(ctx: _ReceiveWriteContext, *, session: Any | None) -> N
                 "items": [i.model_dump() for i in ctx.updated_items],
                 "status": new_status.value,
                 "received_by": ctx.created_by,
-                "received_date": date.today().isoformat(),
+                "received_date": __import__("app.services.time_nepal", fromlist=["today_npt"]).today_npt().isoformat(),
                 "updated_at": ctx.now,
             },
         },

@@ -269,13 +269,23 @@ async def _next_po_number() -> str:
     settings = await get_store_settings()
     prefix_base = (settings.purchase_order_prefix or "PO").strip().upper()
     prefix = f"{prefix_base}-"
-    counters = PurchaseOrder.get_motor_collection().database["counters"]
+    col = PurchaseOrder.get_motor_collection()
+    counters = col.database["counters"]
     counter_id = f"po_seq:{prefix}"
-    if await counters.find_one({"_id": counter_id}) is None:
-        existing_count = await PurchaseOrder.find({"order_number": {"$regex": f"^{prefix}"}}).count()
+    max_seq = 0
+    last_doc = await col.find_one(
+        {"order_number": {"$regex": f"^{prefix}\\d+$"}},
+        sort=[("order_number", -1)],
+    )
+    if last_doc:
+        try:
+            max_seq = int(str(last_doc["order_number"]).split("-")[-1])
+        except (ValueError, IndexError):
+            max_seq = 0
+    if max_seq > 0:
         await counters.update_one(
             {"_id": counter_id},
-            {"$setOnInsert": {"seq": existing_count}},
+            {"$max": {"seq": max_seq}},
             upsert=True,
         )
     updated = await counters.find_one_and_update(

@@ -52,10 +52,12 @@ async def _find_product(sku: str | None, barcode: str | None) -> Product:
     by_sku: Product | None = None
     by_barcode: Product | None = None
     if sku_key:
-        by_sku = await Product.find_one({"sku": {"$regex": f"^{sku_key}$", "$options": "i"}})
+        esc_sku = re.escape(sku_key)
+        by_sku = await Product.find_one({"sku": {"$regex": f"^{esc_sku}$", "$options": "i"}, "is_active": True})
     if barcode_key:
+        esc_bc = re.escape(barcode_key)
         by_barcode = await Product.find_one(
-            {"barcode": {"$regex": f"^{barcode_key}$", "$options": "i"}}
+            {"barcode": {"$regex": f"^{esc_bc}$", "$options": "i"}, "is_active": True}
         )
 
     if sku_key and barcode_key:

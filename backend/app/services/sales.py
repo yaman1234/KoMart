@@ -105,14 +105,23 @@ async def _next_txn_number() -> str:
     settings = await get_store_settings()
     prefix_base = (settings.transaction_prefix or "TXN").strip().upper()
     prefix = f"{prefix_base}-"
-    counters = Transaction.get_motor_collection().database["counters"]
+    col = Transaction.get_motor_collection()
+    counters = col.database["counters"]
     counter_id = f"txn_seq:{prefix}"
-    existing_doc = await counters.find_one({"_id": counter_id})
-    if existing_doc is None:
-        existing_count = await Transaction.find({"transaction_number": {"$regex": f"^{prefix}"}}).count()
+    max_seq = 0
+    last_doc = await col.find_one(
+        {"transaction_number": {"$regex": f"^{prefix}\\d+$"}},
+        sort=[("transaction_number", -1)],
+    )
+    if last_doc:
+        try:
+            max_seq = int(str(last_doc["transaction_number"]).split("-")[-1])
+        except (ValueError, IndexError):
+            max_seq = 0
+    if max_seq > 0:
         await counters.update_one(
             {"_id": counter_id},
-            {"$setOnInsert": {"seq": existing_count}},
+            {"$max": {"seq": max_seq}},
             upsert=True,
         )
     updated = await counters.find_one_and_update(
@@ -502,24 +511,27 @@ def _allocations_to_restock(
 
 async def reallocate_batches(txn: Transaction, new_items: list[dict]) -> dict[str, list[BatchAllocation]]:
     """Apply sale-edit stock deltas and ledger lines. Returns new allocations by product."""
-    old_map: dict[str, TransactionItem] = {item.product_id: item for item in txn.items}
+    old_map: dict[str, TransactionItem] = {}
+    old_base_map: dict[str, int] = {}
+    for item in txn.items:
+        old_map.setdefault(item.product_id, item)
+        old_base_map[item.product_id] = old_base_map.get(item.product_id, 0) + _base_quantity(item)
     new_map: dict[str, int] = {}
     for raw in new_items:
         pid = raw.get("product_id")
         if not pid:
             continue
-        new_map[pid] = _item_base_qty(raw, old_map.get(pid))
+        new_map[pid] = new_map.get(pid, 0) + _item_base_qty(raw, old_map.get(pid))
 
     deltas: list[tuple[str, int]] = []
     for pid, new_base in new_map.items():
-        old_item = old_map.get(pid)
-        old_base = _base_quantity(old_item) if old_item else 0
+        old_base = old_base_map.get(pid, 0)
         delta = new_base - old_base
         if delta != 0:
             deltas.append((pid, delta))
-    for pid, old_item in old_map.items():
-        if pid not in new_map and _base_quantity(old_item) > 0:
-            deltas.append((pid, -_base_quantity(old_item)))
+    for pid, old_base in old_base_map.items():
+        if pid not in new_map and old_base > 0:
+            deltas.append((pid, -old_base))
 
     for pid, delta in deltas:
         if delta > 0:

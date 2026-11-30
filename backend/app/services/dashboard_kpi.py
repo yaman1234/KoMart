@@ -286,7 +286,8 @@ async def build_purchase_return_summary() -> dict[str, Any]:
     """KPI strip for Purchase Returns list page."""
     from app.models.purchase_return import PurchaseReturn
 
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     today_str = today.isoformat()
     month_str = month_start_date(today).isoformat()
     (
@@ -434,7 +435,8 @@ async def build_day_wise_transactions() -> dict[str, float]:
 
 
 async def build_cash_flow(days: int = 30) -> list[dict[str, Any]]:
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
@@ -491,7 +493,8 @@ async def build_payment_method_flow(method: str) -> list[dict[str, Any]]:
         raise ValueError(f"Unsupported payment method: {method}")
 
     settings = await get_store_settings()
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     fy_start_d = current_fiscal_year_start(settings, today)
     start = datetime(fy_start_d.year, fy_start_d.month, fy_start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
@@ -560,7 +563,8 @@ async def build_kpi_flow(metric: str) -> list[dict[str, Any]]:
         return await build_payment_method_flow(metric)
 
     settings = await get_store_settings()
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     fy_start_d = current_fiscal_year_start(settings, today)
     start = datetime(fy_start_d.year, fy_start_d.month, fy_start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
@@ -640,7 +644,8 @@ async def build_kpi_flow(metric: str) -> list[dict[str, Any]]:
 
 
 async def build_operational_expenses(days: int = 30) -> list[dict[str, Any]]:
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     expenses = await Expense.find(
         {"date": {"$gte": start_d.isoformat(), "$lte": today.isoformat()}}
@@ -662,7 +667,8 @@ async def build_operational_expenses(days: int = 30) -> list[dict[str, Any]]:
 
 
 async def build_top_profit_products(days: int = 30, limit: int = 6) -> list[dict[str, Any]]:
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
@@ -695,7 +701,8 @@ async def build_top_profit_products(days: int = 30, limit: int = 6) -> list[dict
 
 
 async def build_top_sold_products(days: int = 30, limit: int = 6) -> list[dict[str, Any]]:
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
@@ -724,7 +731,8 @@ async def build_top_sold_products(days: int = 30, limit: int = 6) -> list[dict[s
 
 async def build_sales_collection(days: int = 30) -> list[dict[str, Any]]:
     """Sales vs collections (currently equal — all sales paid at sale time)."""
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     start_d = today - timedelta(days=max(days - 1, 0))
     start = datetime(start_d.year, start_d.month, start_d.day, tzinfo=timezone.utc)
     end = datetime(today.year, today.month, today.day, 23, 59, 59, 999999, tzinfo=timezone.utc)

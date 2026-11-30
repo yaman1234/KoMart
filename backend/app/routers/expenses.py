@@ -203,7 +203,8 @@ async def expense_stats(
 
     totals_rows = await col.aggregate(pipeline).to_list(1)
 
-    today = date.today()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     month_start = today.replace(day=1).isoformat()
     _, last_day = calendar.monthrange(today.year, today.month)
     month_end = date(today.year, today.month, last_day).isoformat()

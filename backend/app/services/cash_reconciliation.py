@@ -39,6 +39,8 @@ async def _get_day_cash_figures(date: str) -> dict:
                 WalletEntryType.transfer.value,
                 WalletEntryType.adjustment.value,
                 WalletEntryType.custody.value,
+                WalletEntryType.purchase_return.value,
+                WalletEntryType.opening.value,
             ]},
         }},
         {"$group": {
@@ -59,7 +61,11 @@ async def _get_day_cash_figures(date: str) -> dict:
         amt = round(float(row.get("total") or 0), 2)
         if et == WalletEntryType.transfer.value:
             figures["transfers_in" if direction == WalletDirection.inflow.value else "transfers_out"] += amt
-        elif et == WalletEntryType.adjustment.value:
+        elif et in (
+            WalletEntryType.adjustment.value,
+            WalletEntryType.purchase_return.value,
+            WalletEntryType.opening.value,
+        ):
             figures["adjustments_in" if direction == WalletDirection.inflow.value else "adjustments_out"] += amt
         elif et == WalletEntryType.custody.value:
             figures["custody_in" if direction == WalletDirection.inflow.value else "custody_out"] += amt

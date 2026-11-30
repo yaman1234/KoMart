@@ -490,7 +490,8 @@ async def opening_baseline(wallet: Wallet, settings: StoreSettings | None = None
 
 async def till_expected_cash(*, today: date | None = None) -> float:
     """Today's till expected = DayClose opening (or 0) + today's cash ledger net."""
-    today = today or date.today()
+    from app.services.time_nepal import today_npt
+    today = today or today_npt()
     day_str = today.isoformat()
     day_close = await DayClose.find_one(DayClose.date == day_str)
     opening = _safe_amount(getattr(day_close, "opening_cash", 0)) if day_close else 0.0
@@ -572,7 +573,8 @@ async def current_wallet_balance(wallet: Wallet | str, *, today: date | None = N
     (+ open custody is added in all_balances, not here for single-wallet callers).
     Bank/eSewa: settings opening + all ledger net.
     """
-    today = today or date.today()
+    from app.services.time_nepal import today_npt
+    today = today or today_npt()
     w = wallet if isinstance(wallet, Wallet) else _parse_wallet(str(wallet))
     settings = await get_store_settings()
 
@@ -587,7 +589,8 @@ async def current_wallet_balance(wallet: Wallet | str, *, today: date | None = N
 
 
 async def all_balances(*, today: date | None = None) -> dict[str, float]:
-    today = today or date.today()
+    from app.services.time_nepal import today_npt
+    today = today or today_npt()
     cash_ledger = await current_wallet_balance(Wallet.cash, today=today)
     with_staff = await open_custody_total()
     return {
