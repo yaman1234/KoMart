@@ -1,6 +1,8 @@
 import { useState } from 'react';
-import { Box, Chip, Paper, Typography } from '@mui/material';
+import { Box, Chip, Collapse, IconButton, Paper, Tooltip, Typography } from '@mui/material';
 import HistoryIcon from '@mui/icons-material/History';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { AuditLogDetailDialog } from '@/components/common/AuditLogDetailDialog';
 import { useAuditLogs } from '@/hooks/useAuditLogs';
@@ -11,11 +13,13 @@ import type { AuditLog, AuditModule } from '@/types';
 interface Props {
   entityId: string;
   module: AuditModule;
+  collapsible?: boolean;
 }
 
-export function EntityAuditLog({ entityId, module }: Props) {
+export function EntityAuditLog({ entityId, module, collapsible = false }: Props) {
   const [selected, setSelected] = useState<AuditLog | null>(null);
   const [page, setPage] = useState(0);
+  const [gridOpen, setGridOpen] = useState(!collapsible);
   const pageSize = 10;
 
   const { data, isLoading } = useAuditLogs({
@@ -87,20 +91,38 @@ export function EntityAuditLog({ entityId, module }: Props) {
             fontWeight: 600,
           }}
         />
+        {collapsible && (
+          <Tooltip title={gridOpen ? 'Collapse activity grid' : 'Expand activity grid'}>
+            <IconButton
+              size="small"
+              aria-label={gridOpen ? 'Collapse activity grid' : 'Expand activity grid'}
+              aria-expanded={gridOpen}
+              aria-controls="entity-audit-log-grid"
+              onClick={() => setGridOpen((open) => !open)}
+              sx={{ ml: 'auto', color: '#fff' }}
+            >
+              {gridOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
+            </IconButton>
+          </Tooltip>
+        )}
       </Box>
 
-      <DataTable
-        columns={columns}
-        rows={data?.data ?? []}
-        loading={isLoading}
-        page={page}
-        pageSize={pageSize}
-        total={data?.total}
-        onPageChange={setPage}
-        getRowId={(row) => row.id}
-        onRowClick={setSelected}
-        emptyMessage="No activity recorded yet"
-      />
+      <Collapse in={!collapsible || gridOpen} timeout="auto" unmountOnExit={collapsible}>
+        <Box id="entity-audit-log-grid">
+          <DataTable
+            columns={columns}
+            rows={data?.data ?? []}
+            loading={isLoading}
+            page={page}
+            pageSize={pageSize}
+            total={data?.total}
+            onPageChange={setPage}
+            getRowId={(row) => row.id}
+            onRowClick={setSelected}
+            emptyMessage="No activity recorded yet"
+          />
+        </Box>
+      </Collapse>
 
       <AuditLogDetailDialog log={selected} onClose={() => setSelected(null)} />
     </Paper>

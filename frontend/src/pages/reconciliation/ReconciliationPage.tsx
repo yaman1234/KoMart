@@ -92,6 +92,9 @@ export function ReconciliationPage() {
   const user = useAuthStore((s) => s.user);
   const canAdjust = isAdminOrManager(user?.role);
   const [custodyExpanded, setCustodyExpanded] = useState(false);
+  const [custodyDateFilter, setCustodyDateFilter] = useState('');
+  const [custodyHolderFilter, setCustodyHolderFilter] = useState('');
+  const [custodyGroupBy, setCustodyGroupBy] = useState<'staff' | 'date'>('date');
   const [walletExpanded, setWalletExpanded] = useState(false);
 
   const { filters, setFilter, setFilters } = useListState({
@@ -273,6 +276,35 @@ export function ReconciliationPage() {
   const { data: assignableUsers = [] } = useAssignableUsers();
   const { data: openCustodies = [] } = useCashCustodies({ status: 'held' }, canAdjust);
   const { data: custodySummary } = useCashCustodySummary(canAdjust);
+
+  const filteredCustodies = useMemo(() => openCustodies.filter((row) => (
+    (!custodyDateFilter || row.takenDate === custodyDateFilter)
+    && (!custodyHolderFilter || row.heldByUserId === custodyHolderFilter)
+  )), [openCustodies, custodyDateFilter, custodyHolderFilter]);
+
+  const groupedCustodies = useMemo(() => {
+    const groups = new Map<string, { key: string; title: string; amount: number }>();
+    for (const row of filteredCustodies) {
+      const key = custodyGroupBy === 'staff' ? row.heldByUserId : row.takenDate;
+      const title = custodyGroupBy === 'staff' ? row.heldByName : formatDate(row.takenDate);
+      const current = groups.get(key);
+      if (current) {
+        current.amount = Math.round((current.amount + row.amount) * 100) / 100;
+      } else {
+        groups.set(key, { key, title, amount: row.amount });
+      }
+    }
+    return Array.from(groups.values()).sort((a, b) => {
+      if (custodyGroupBy === 'date') return b.key.localeCompare(a.key);
+      return b.amount - a.amount || a.title.localeCompare(b.title);
+    });
+  }, [filteredCustodies, custodyGroupBy, formatDate]);
+
+  const filteredCustodyTotal = useMemo(
+    () => Math.round(filteredCustodies.reduce((sum, row) => sum + row.amount, 0) * 100) / 100,
+    [filteredCustodies],
+  );
+
   const adjustMutation = useWalletAdjustment();
   const takeMutation = useTakeCashCustody();
   const returnMutation = useReturnCashCustody();
@@ -359,7 +391,7 @@ export function ReconciliationPage() {
       />
 
       {/* Cash with staff panel */}
-      {canAdjust && (custodySummary?.byHolder?.length ?? 0) > 0 && (
+      {canAdjust && (
         <Paper variant="outlined" sx={{ mb: 3, overflow: 'hidden', borderColor: isDark ? '#3a2a10' : '#f5c97a' }}>
           {/* Header */}
           <Box
@@ -381,7 +413,7 @@ export function ReconciliationPage() {
             </Box>
             <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
               <Chip
-                label={`Total: ${formatCurrency(custodySummary?.totalHeld ?? 0)}`}
+                label={`Total: ${formatCurrency(filteredCustodyTotal)}`}
                 size="small"
                 sx={{ bgcolor: 'rgba(255,255,255,0.2)', color: '#fff', fontWeight: 700, fontSize: '0.75rem' }}
               />
@@ -389,70 +421,156 @@ export function ReconciliationPage() {
             </Box>
           </Box>
 
-          {/* Cards */}
+          {/* Staff totals, with date and staff filters */}
           <Collapse in={custodyExpanded}>
             <Box sx={{ p: 2 }}>
+              <Box sx={{ display: 'flex', gap: 1.5, mb: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+                <FormControl size="small" sx={{ minWidth: 160 }}>
+                  <InputLabel id="custody-group-by-label">Show / Group by</InputLabel>
+                  <Select
+                    labelId="custody-group-by-label"
+                    value={custodyGroupBy}
+                    label="Show / Group by"
+                    onChange={(event) => setCustodyGroupBy(event.target.value as 'staff' | 'date')}
+                  >
+                     <MenuItem value="date"> Date</MenuItem>
+                    <MenuItem value="staff">Staff</MenuItem>
+                  </Select>
+                </FormControl>
+                <TextField
+                  label="Taken date"
+                  type="date"
+                  size="small"
+                  value={custodyDateFilter}
+                  onChange={(event) => setCustodyDateFilter(event.target.value)}
+                  slotProps={{ inputLabel: { shrink: true } }}
+                  sx={{ minWidth: 180 }}
+                />
+                <FormControl size="small" sx={{ minWidth: 220 }}>
+                  <InputLabel id="custody-holder-filter-label">Held by</InputLabel>
+                  <Select
+                    labelId="custody-holder-filter-label"
+                    value={custodyHolderFilter}
+                    label="Held by"
+                    onChange={(event) => setCustodyHolderFilter(event.target.value)}
+                  >
+                    <MenuItem value=""><em>All staff</em></MenuItem>
+                    {(custodySummary?.byHolder ?? []).map((holder) => (
+                      <MenuItem key={holder.userId} value={holder.userId}>{holder.name}</MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                {(custodyDateFilter || custodyHolderFilter) && (
+                  <Button
+                    size="small"
+                    onClick={() => { setCustodyDateFilter(''); setCustodyHolderFilter(''); }}
+                  >
+                    Clear filters
+                  </Button>
+                )}
+              </Box>
+              {groupedCustodies.length === 0 && (
+                <Typography variant="body2" color="text.secondary" sx={{ py: 1 }}>
+                  No cash with staff matches the selected date or staff filter.
+                </Typography>
+              )}
               <Grid container spacing={1.5}>
-                {openCustodies.map((row) => (
-                  <Grid key={row.id} size={{ xs: 12, sm: 6, md: 4 }}>
-                    <Paper
-                      variant="outlined"
-                      sx={{
-                        p: 2, height: '100%',
-                        borderColor: isDark ? 'rgba(217,119,6,0.3)' : 'rgba(180,83,9,0.2)',
-                        background: isDark ? 'rgba(58,42,16,0.4)' : 'rgba(255,251,235,0.8)',
-                        display: 'flex', flexDirection: 'column', gap: 1.5,
-                      }}
-                    >
-                      {/* Person row */}
-                      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
-                        <Avatar sx={{ width: 36, height: 36, bgcolor: isDark ? '#b45309' : '#d97706', fontSize: '0.85rem', fontWeight: 700 }}>
-                          {row.heldByName.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
-                        </Avatar>
-                        <Box sx={{ flex: 1, minWidth: 0 }}>
-                          <Typography variant="body2" sx={{ fontWeight: 700, lineHeight: 1.2 }} noWrap>{row.heldByName}</Typography>
-                          <Typography variant="caption" color="text.secondary">Taken {formatDate(row.takenDate)}</Typography>
+                {groupedCustodies.map((group) => {
+                  const groupCustodies = filteredCustodies.filter((row) =>
+                    custodyGroupBy === 'staff' ? row.heldByUserId === group.key : row.takenDate === group.key,
+                  );
+                  return (
+                    <Grid key={group.key} size={{ xs: 12, sm: 6, md: 4 }}>
+                      <Paper
+                        variant="outlined"
+                        sx={{
+                          p: 2, height: '100%',
+                          borderColor: isDark ? 'rgba(217,119,6,0.3)' : 'rgba(180,83,9,0.2)',
+                          background: isDark ? 'rgba(58,42,16,0.4)' : 'rgba(255,251,235,0.8)',
+                          display: 'flex', flexDirection: 'column', gap: 1.25,
+                        }}
+                      >
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                          <Avatar sx={{ width: 40, height: 40, bgcolor: isDark ? '#b45309' : '#d97706', fontSize: '0.85rem', fontWeight: 700 }}>
+                            {custodyGroupBy === 'staff'
+                              ? group.title.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()
+                              : group.title.slice(0, 2).toUpperCase()}
+                          </Avatar>
+                          <Box sx={{ flex: 1, minWidth: 0 }}>
+                            <Typography
+                              variant="subtitle1"
+                              sx={{
+                                fontWeight: 900,
+                                lineHeight: 1.2,
+                                color: isDark ? '#fff7ed' : '#7c2d12',
+                                textShadow: isDark ? '0 1px 8px rgba(251,191,36,0.18)' : 'none',
+                              }}
+                              noWrap
+                            >
+                              {group.title}
+                            </Typography>
+                            <Typography variant="caption" sx={{ color: isDark ? '#fdba74' : '#a16207', fontWeight: 700 }}>
+                              {groupCustodies.length} open {groupCustodies.length === 1 ? 'custody' : 'custodies'}
+                            </Typography>
+                          </Box>
+                          <Chip
+                            label={formatCurrency(group.amount)}
+                            size="medium"
+                            sx={{
+                              fontWeight: 900,
+                              px: 0.75,
+                              bgcolor: isDark ? '#f59e0b' : '#b45309',
+                              color: '#ffffff',
+                              border: '2px solid',
+                              borderColor: isDark ? '#fbbf24' : '#d97706',
+                              boxShadow: isDark
+                                ? '0 4px 14px rgba(245,158,11,0.35)'
+                                : '0 3px 10px rgba(180,83,9,0.22)',
+                            }}
+                          />
                         </Box>
-                        <Chip
-                          label={formatCurrency(row.amount)}
-                          size="small"
-                          sx={{ fontWeight: 700, bgcolor: isDark ? 'rgba(217,119,6,0.25)' : 'rgba(180,83,9,0.12)', color: isDark ? '#fbbf24' : '#92400e' }}
-                        />
-                      </Box>
 
-                      {/* Remarks */}
-                      {row.remarks && (
-                        <Typography variant="caption" color="text.secondary" sx={{
-                          px: 1, py: 0.5, borderRadius: 0.75,
-                          bgcolor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)',
-                          display: 'block', fontStyle: 'italic',
-                        }}>
-                          {row.remarks}
-                        </Typography>
-                      )}
+                        <Divider />
 
-                      <Divider />
-
-                      {/* Actions */}
-                      <Box sx={{ display: 'flex', gap: 1 }}>
-                        <Button
-                          size="small" variant="outlined" fullWidth
-                          sx={{ borderColor: isDark ? 'rgba(217,119,6,0.5)' : 'rgba(180,83,9,0.4)', color: isDark ? '#fbbf24' : '#92400e' }}
-                          onClick={() => { setResolveOpen(row); setResolveMode('return'); setResolveDate(todayIsoStr()); setResolveRemarks(''); setResolveError(''); }}
-                        >
-                          Return
-                        </Button>
-                        <Button
-                          size="small" variant="contained" fullWidth
-                          sx={{ bgcolor: isDark ? '#b45309' : '#d97706', '&:hover': { bgcolor: isDark ? '#92400e' : '#b45309' } }}
-                          onClick={() => { setResolveOpen(row); setResolveMode('deposit'); setResolveDate(todayIsoStr()); setResolveRemarks(''); setDepositWallet('bank'); setResolveError(''); }}
-                        >
-                          Deposit
-                        </Button>
-                      </Box>
-                    </Paper>
-                  </Grid>
-                ))}
+                        {groupCustodies.map((row) => (
+                          <Box key={row.id} sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+                            <Box sx={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 1 }}>
+                              <Box sx={{ minWidth: 0 }}>
+                                <Typography variant="caption" sx={{ display: 'block', fontWeight: 700 }}>
+                                  {custodyGroupBy === 'date' ? row.heldByName : `Taken ${formatDate(row.takenDate)}`}
+                                </Typography>
+                                <Typography variant="caption" color="text.secondary">
+                                  {formatCurrency(row.amount)}
+                                </Typography>
+                                {row.remarks && (
+                                  <Typography variant="caption" sx={{ display: 'block', fontStyle: 'italic' }} noWrap>
+                                    {row.remarks}
+                                  </Typography>
+                                )}
+                              </Box>
+                            </Box>
+                            <Box sx={{ display: 'flex', gap: 1 }}>
+                              <Button
+                                size="small" variant="outlined" fullWidth
+                                sx={{ borderColor: isDark ? 'rgba(217,119,6,0.5)' : 'rgba(180,83,9,0.4)', color: isDark ? '#fbbf24' : '#92400e' }}
+                                onClick={() => { setResolveOpen(row); setResolveMode('return'); setResolveDate(todayIsoStr()); setResolveRemarks(''); setResolveError(''); }}
+                              >
+                                Return
+                              </Button>
+                              <Button
+                                size="small" variant="contained" fullWidth
+                                sx={{ bgcolor: isDark ? '#b45309' : '#d97706', '&:hover': { bgcolor: isDark ? '#92400e' : '#b45309' } }}
+                                onClick={() => { setResolveOpen(row); setResolveMode('deposit'); setResolveDate(todayIsoStr()); setResolveRemarks(''); setDepositWallet('bank'); setResolveError(''); }}
+                              >
+                                Deposit
+                              </Button>
+                            </Box>
+                          </Box>
+                        ))}
+                      </Paper>
+                    </Grid>
+                  );
+                })}
               </Grid>
             </Box>
           </Collapse>

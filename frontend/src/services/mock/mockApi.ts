@@ -2886,6 +2886,12 @@ export const mockApi = {
 
     }
 
+    if (params?.purchaseOrderId) {
+
+      filtered = filtered.filter((e) => e.purchaseOrderId === params.purchaseOrderId);
+
+    }
+
     return paginate<Expense>(filtered, params ?? {});
 
   },
@@ -3943,4 +3949,3 @@ export const mockApi = {
   },
 
 };
-

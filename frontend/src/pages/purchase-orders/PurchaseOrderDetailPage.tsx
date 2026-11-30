@@ -85,6 +85,7 @@ import {
   sellAsLabel,
 } from '@/pages/purchase-orders/poTerminology';
 import { PoEntryFlowHelp } from '@/pages/purchase-orders/components/PoEntryFlowHelp';
+import { PurchaseOrderImpactDetails } from '@/pages/purchase-orders/components/PurchaseOrderImpactDetails';
 import { excelCellSx, noNumberSpinnerSx } from '@/pages/purchase-orders/inputStyles';
 import { EntityAuditLog } from '@/components/common/EntityAuditLog';
 
@@ -1305,6 +1306,8 @@ export function PurchaseOrderDetailPage() {
         </Box>
       </Paper>
 
+      <PurchaseOrderImpactDetails purchaseOrder={po} />
+
       <FormModal
         open={paymentOpen}
         title="Record Payment"
@@ -1522,7 +1525,7 @@ export function PurchaseOrderDetailPage() {
         onConfirm={() => void handleReceive()}
         onCancel={() => setReceiveConfirmOpen(false)}
       />
-         <EntityAuditLog entityId={po.id} module="purchase_orders" />
+      <EntityAuditLog entityId={po.id} module="purchase_orders" collapsible />
     </Box>
   );
 }

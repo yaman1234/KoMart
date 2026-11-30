@@ -69,6 +69,7 @@ def _build_expense_filter(
     start_date: str = "",
     end_date: str = "",
     payment_method: str = "",
+    purchase_order_id: str = "",
 ) -> dict:
     match: dict = {}
     if search:
@@ -100,6 +101,8 @@ def _build_expense_filter(
         if payment_method == "esewa":
             aliases.append("khalti")
         match["payment_method"] = {"$in": aliases}
+    if purchase_order_id:
+        match["purchase_order_id"] = purchase_order_id
     return match
 
 
@@ -113,6 +116,7 @@ async def list_expenses(
     start_date: str = Query(""),
     end_date: str = Query(""),
     payment_method: str = Query(""),
+    purchase_order_id: str = Query(""),
     _: User = Depends(get_current_user),
 ):
     match_filter = _build_expense_filter(
@@ -122,6 +126,7 @@ async def list_expenses(
         start_date=start_date,
         end_date=end_date,
         payment_method=payment_method,
+        purchase_order_id=purchase_order_id,
     )
     query = Expense.find(match_filter) if match_filter else Expense.find()
 
