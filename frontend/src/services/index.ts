@@ -2553,7 +2553,7 @@ export const auditLogService = {
 
 export const expenseService = {
 
-  getAll: async (params?: ListQueryParams): Promise<PaginatedResponse<Expense>> => {
+  getAll: async (params?: ListQueryParams & { purchaseOrderId?: string }): Promise<PaginatedResponse<Expense>> => {
 
     if (useMock()) return mockApi.getExpenses(params);
 
