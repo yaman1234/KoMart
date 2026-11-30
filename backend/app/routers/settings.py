@@ -8,7 +8,11 @@ from app.models.user import User
 from app.models.settings import StoreSettings, AttendanceConfig
 from app.models.audit_log import AuditModule
 from app.services.audit import log_audit, settings_snapshot
-from app.services.store_settings import get_store_settings, settings_to_api
+from app.services.store_settings import (
+    get_store_settings,
+    invalidate_store_settings_cache,
+    settings_to_api,
+)
 
 router = APIRouter(prefix="/settings", tags=["Settings"])
 
@@ -105,6 +109,7 @@ async def update_settings(
         update_data["attendance_config"] = settings.attendance_config.model_dump()
     if update_data:
         await settings.set(update_data)
+        invalidate_store_settings_cache()
         refreshed = await StoreSettings.find_one()
         after = settings_snapshot(refreshed) if refreshed else before
         await log_audit(

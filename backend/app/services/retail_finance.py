@@ -67,7 +67,6 @@ from app.services.wallet_ledger import (
     cash_till_snapshot,
     custody_total_as_of,
     current_wallet_balance,
-    ensure_backfill,
     ledger_net,
     open_custody_total,
     sum_cash_till_variances,
@@ -101,9 +100,13 @@ async def calculate_trading_pnl(
             }
         ).to_list()
 
+    import asyncio
+
     product_ids = collect_product_ids(txns)
-    product_cache = await build_product_cache(product_ids)
-    last_cost_cache = await build_last_purchase_cost_cache(product_ids)
+    product_cache, last_cost_cache = await asyncio.gather(
+        build_product_cache(product_ids),
+        build_last_purchase_cost_cache(product_ids),
+    )
 
     gross_sales = 0.0
     item_markdowns = 0.0
@@ -376,8 +379,6 @@ async def calculate_cash_flow_statement(
     expenses: list[Expense],
 ) -> tuple[CashFlowStatement, CashToProfitBridge]:
     """Build multi-wallet cash flow statement and exact Cash-to-Profit Bridge."""
-    await ensure_backfill()
-
     start_str = to_npt(start).strftime("%Y-%m-%d")
     end_str = to_npt(end).strftime("%Y-%m-%d")
 
@@ -661,6 +662,9 @@ async def calculate_cash_flow_statement(
 async def _build_exec_teasers(
     txns: list[Transaction],
     expenses: list[Expense],
+    *,
+    product_cache: dict[str, Product] | None = None,
+    last_cost_cache: dict[str, float] | None = None,
 ) -> tuple[list[ExpenseByCategory], list[CategoryContribution], list[TenderMixItem]]:
     """OpEx categories + top category margins + tender mix for Executive hub (no extra API round-trips)."""
     opex_stats: dict[str, dict[str, Any]] = defaultdict(lambda: {"amount": 0.0, "count": 0})
@@ -680,9 +684,12 @@ async def _build_exec_teasers(
         for cat, v in sorted(opex_stats.items(), key=lambda x: x[1]["amount"], reverse=True)
     ]
 
-    product_ids = collect_product_ids(txns)
-    product_cache = await build_product_cache(product_ids)
-    last_cost_cache = await build_last_purchase_cost_cache(product_ids)
+    if product_cache is None or last_cost_cache is None:
+        product_ids = collect_product_ids(txns)
+        if product_cache is None:
+            product_cache = await build_product_cache(product_ids)
+        if last_cost_cache is None:
+            last_cost_cache = await build_last_purchase_cost_cache(product_ids)
 
     category_stats: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"units": 0, "gross": 0.0, "disc": 0.0, "net": 0.0, "cogs": 0.0}
@@ -756,18 +763,29 @@ async def generate_executive_financial_summary(
     end: datetime,
 ) -> ExecutiveFinancialSummary:
     """Generate the complete Executive Financial Summary covering P&L, Cash, Working Capital, and Tax."""
+    import asyncio
+
     pnl, txns, expenses = await calculate_trading_pnl(start, end)
+    product_ids = collect_product_ids(txns)
+    product_cache, last_cost_cache = await asyncio.gather(
+        build_product_cache(product_ids),
+        build_last_purchase_cost_cache(product_ids),
+    )
     cf_statement, bridge = await calculate_cash_flow_statement(start, end, pnl, txns, expenses)
     tax_vat = await calculate_tax_vat_summary(txns)
-    opex_by_category, top_categories, tender_mix = await _build_exec_teasers(txns, expenses)
+    opex_by_category, top_categories, tender_mix = await _build_exec_teasers(
+        txns,
+        expenses,
+        product_cache=product_cache,
+        last_cost_cache=last_cost_cache,
+    )
 
     start_str = to_npt(start).strftime("%Y-%m-%d")
     end_str = to_npt(end).strftime("%Y-%m-%d")
 
-    working_capital = await calculate_working_capital_indicators(snapshot_mode="live")
-    working_capital_closing = await calculate_working_capital_indicators(
-        as_of=end_str,
-        snapshot_mode="closing",
+    working_capital, working_capital_closing = await asyncio.gather(
+        calculate_working_capital_indicators(snapshot_mode="live"),
+        calculate_working_capital_indicators(as_of=end_str, snapshot_mode="closing"),
     )
     try:
         period_till_variance = await sum_cash_till_variances(start_str, end_str)
@@ -895,10 +913,14 @@ async def generate_sales_performance_report(
     end: datetime,
 ) -> SalesPerformanceReport:
     """Generate comprehensive Sales & Merchandising report with Category Contribution and Tender Mix."""
+    import asyncio
+
     txns = await fetch_transactions(start, end)
     product_ids = collect_product_ids(txns)
-    product_cache = await build_product_cache(product_ids)
-    last_cost_cache = await build_last_purchase_cost_cache(product_ids)
+    product_cache, last_cost_cache = await asyncio.gather(
+        build_product_cache(product_ids),
+        build_last_purchase_cost_cache(product_ids),
+    )
 
     start_str = to_npt(start).strftime("%Y-%m-%d")
     end_str = to_npt(end).strftime("%Y-%m-%d")

@@ -126,18 +126,20 @@ export function ChecklistsPage() {
 
   const { data: overviewList = [], isLoading: loadingOverview } = useChecklistsOverview(
     overviewFilters,
-    isManagerOrAdmin
+    isManagerOrAdmin && currentTab === 1
   );
   const { data: historyData, isLoading: loadingHistory } = useChecklistsHistory(
     historyFilters,
     isManagerOrAdmin && currentTab === 2
   );
-  const { data: staffList = [] } = useAssignableStaff(isManagerOrAdmin);
+  const { data: staffList = [] } = useAssignableStaff(
+    isManagerOrAdmin && (currentTab === 1 || currentTab === 2)
+  );
   const verifyMutation = useVerifyChecklist();
 
   const { data: templates = [], isLoading: loadingTemplates } = useChecklistTemplates(
     includeInactiveTemplates,
-    isManagerOrAdmin
+    isManagerOrAdmin && currentTab === 3
   );
   const createTemplateMutation = useCreateChecklistTemplate();
   const updateTemplateMutation = useUpdateChecklistTemplate();

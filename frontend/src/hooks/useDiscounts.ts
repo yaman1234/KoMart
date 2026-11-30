@@ -88,6 +88,7 @@ export function useEvaluateDiscounts(
   items: CartItem[],
   couponCode: string,
   excludedPromotions: ExcludedPromotion[] = [],
+  enabled = true,
 ) {
   const payloadKey = useMemo(
     () => JSON.stringify({
@@ -117,7 +118,7 @@ export function useEvaluateDiscounts(
       couponCode,
       excludedPromotions,
     }),
-    enabled: items.length > 0,
+    enabled: enabled && items.length > 0,
     staleTime: STALE_TIME.realtime,
   });
 }

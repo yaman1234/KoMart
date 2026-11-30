@@ -145,19 +145,23 @@ export function useWriteOffPurchaseReturn() {
   });
 }
 
-export function useAllPurchaseReturns(params?: {
-  search?: string;
-  returnMode?: string;
-  settlementType?: string;
-  status?: string;
-  supplierId?: string;
-  dateFrom?: string;
-  dateTo?: string;
-  page?: number;
-  pageSize?: number;
-}) {
+export function useAllPurchaseReturns(
+  params?: {
+    search?: string;
+    returnMode?: string;
+    settlementType?: string;
+    status?: string;
+    supplierId?: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+    pageSize?: number;
+  },
+  enabled = true,
+) {
   return useQuery({
     queryKey: [...QUERY_KEYS.purchaseReturnsAll, params],
+    enabled,
     queryFn: () =>
       purchaseReturnService.getAll({
         supplierId: params?.supplierId,

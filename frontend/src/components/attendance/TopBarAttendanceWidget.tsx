@@ -40,9 +40,8 @@ function formatMins(totalMinutes: number): string {
 
 export function TopBarAttendanceWidget() {
   const { data: storeSettings } = useStoreSettings();
+  const attendanceEnabled = storeSettings?.attendanceConfig?.attendanceEnabled !== false;
   const { data: today, isLoading } = useAttendanceToday();
-  const { data: checklists = [] } = useMyTodayChecklists();
-  const punchMutation = usePunchAttendance();
 
   const [menuAnchor, setMenuAnchor] = useState<null | HTMLElement>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
@@ -50,6 +49,11 @@ export function TopBarAttendanceWidget() {
   const [pendingBreakType, setPendingBreakType] = useState<BreakType | undefined>(undefined);
   const [notes, setNotes] = useState('');
   const [extraWorkedMins, setExtraWorkedMins] = useState(0);
+
+  const { data: checklists = [] } = useMyTodayChecklists(
+    attendanceEnabled && dialogOpen && pendingAction === 'clock_out',
+  );
+  const punchMutation = usePunchAttendance();
 
   const isActivelyWorking = Boolean(today?.hasClockedIn && !today?.hasClockedOut && !today?.isOnBreak);
 

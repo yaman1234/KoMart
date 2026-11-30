@@ -33,6 +33,7 @@ export function useCheckoutDraft(
   items: CartItem[],
   productCategoryMap: Record<string, string>,
   cartMutators: CartMutators,
+  enabled = true,
 ) {
   const [discountType, setDiscountType] = useState<CheckoutDiscountType>(null);
   const [discountInput, setDiscountInput] = useState(0);
@@ -56,8 +57,15 @@ export function useCheckoutDraft(
     [items, productCategoryMap],
   );
 
-  const { data: fullEval } = useEvaluateDiscounts(itemsForDiscount, '', []);
-  const { data: discountEval } = useEvaluateDiscounts(itemsForDiscount, '', excludedPromotions);
+  const { data: fullEval } = useEvaluateDiscounts(itemsForDiscount, '', [], enabled);
+  const hasExcluded = excludedPromotions.length > 0;
+  const { data: excludedEval } = useEvaluateDiscounts(
+    itemsForDiscount,
+    '',
+    excludedPromotions,
+    enabled && hasExcluded,
+  );
+  const discountEval = hasExcluded ? excludedEval : fullEval;
 
   const lineDiscountMap = useMemo(() => {
     const map = new Map<string, number>();

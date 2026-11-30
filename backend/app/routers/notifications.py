@@ -40,9 +40,9 @@ async def list_notifications(
         filters.append(Notification.type == type)
 
     if filters:
-        notifications = await Notification.find(*filters).sort("-created_at").to_list()
+        notifications = await Notification.find(*filters).sort("-created_at").limit(500).to_list()
     else:
-        notifications = await Notification.find().sort("-created_at").to_list()
+        notifications = await Notification.find().sort("-created_at").limit(500).to_list()
 
     return [_serialize(n) for n in notifications]
 

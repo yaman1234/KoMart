@@ -583,7 +583,7 @@ export function DashboardPage() {
   const isAdminOrManager = canViewAdminReports(user?.role);
   const [kpiMetric, setKpiMetric] = useState<KpiFlowMetric | null>(null);
 
-  const { data: stats, isLoading: statsLoading } = useDashboardStats();
+  const { data: stats, isLoading: statsLoading } = useDashboardStats(!isAdminOrManager);
   const { data: kpi, isLoading: kpiLoading } = useDashboardKpi(isAdminOrManager);
   const { data: dayWiseTransactions, isLoading: dayWiseTransactionsLoading } = useDayWiseTransactions();
   const { data: cashFlow = [], isLoading: cashFlowLoading } = useDashboardCashFlow(30, isAdminOrManager);
@@ -609,15 +609,18 @@ export function DashboardPage() {
     return { rate, totalItems, completedItems, totalChecklists: checklistsOverview.length };
   }, [checklistsOverview]);
   const { data: topProfit = [], isLoading: profitLoading } = useTopProfitProducts(30, 6, isAdminOrManager);
-  const { data: topSold = [], isLoading: soldLoading } = useTopSoldProducts(30, 6);
+  const { data: topSold = [], isLoading: soldLoading } = useTopSoldProducts(30, 6, isAdminOrManager);
   const { data: salesCollection = [], isLoading: scLoading } = useSalesCollection(30, isAdminOrManager);
   const { data: kpiFlow = [], isLoading: kpiFlowLoading } = useKpiFlow(kpiMetric);
-  const { data: openReceivables } = useAllPurchaseReturns({
-    status: 'requested',
-    settlementType: 'refund',
-    page: 1,
-    pageSize: 10,
-  });
+  const { data: openReceivables } = useAllPurchaseReturns(
+    {
+      status: 'requested',
+      settlementType: 'refund',
+      page: 1,
+      pageSize: 10,
+    },
+    isAdminOrManager && kpiMetric === 'receivables',
+  );
   const openReceivableRows = openReceivables?.data ?? [];
 
   const allQuickActions = [

@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 
 from beanie import Document
 from pydantic import Field
+from pymongo import ASCENDING, DESCENDING, IndexModel
 
 
 class PriceHistory(Document):
@@ -15,3 +16,6 @@ class PriceHistory(Document):
 
     class Settings:
         name = "price_history"
+        indexes = [
+            IndexModel([("product_id", ASCENDING), ("created_at", DESCENDING)]),
+        ]

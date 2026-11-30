@@ -26,6 +26,7 @@ from app.services.stock import (
     check_stock_available,
     deduct_stock_fefo,
     get_current_stock,
+    get_current_stock_batch,
     log_signed_batch_moves,
     restock_from_deductions,
 )
@@ -307,7 +308,9 @@ async def record_sale(
             }
         )
     product_map = await _load_products_map([i.product_id for i in body.items])
+    stock_map = await get_current_stock_batch(list(product_map.keys()))
 
+    needed_by_pid: dict[str, int] = {}
     for item in body.items:
         product = product_map.get(item.product_id)
         if not product:
@@ -317,7 +320,16 @@ async def record_sale(
                 status.HTTP_400_BAD_REQUEST,
                 detail=billable_rejection_detail(product),
             )
-        await check_stock_available(item.product_id, _base_quantity(item))
+        needed_by_pid[item.product_id] = needed_by_pid.get(item.product_id, 0) + _base_quantity(item)
+
+    for pid, needed in needed_by_pid.items():
+        if needed > 0:
+            available = stock_map.get(pid, 0)
+            if available < needed:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    detail=f"Insufficient stock. Available: {available}, requested: {needed}",
+                )
 
     txn_number = await _next_txn_number()
     all_deductions: list[BatchDeduction] = []
@@ -328,10 +340,10 @@ async def record_sale(
     try:
         for item in body.items:
             product = product_map[item.product_id]
-            stock_before = await get_current_stock(item.product_id)
+            stock_before = stock_map.get(item.product_id, 0)
             base_qty = _base_quantity(item)
 
-            deductions = await deduct_stock_fefo(item.product_id, base_qty)
+            deductions = await deduct_stock_fefo(item.product_id, base_qty, product=product)
             all_deductions.extend(deductions)
 
             rows = await log_signed_batch_moves(
@@ -354,6 +366,7 @@ async def record_sale(
             )
             adjustment_ids.extend(str(row.id) for row in rows)
             running_stock = stock_before - sum(d.quantity for d in deductions)
+            stock_map[item.product_id] = running_stock
             await assert_stock_matches_ledger(
                 item.product_id,
                 stock_before,
@@ -410,14 +423,17 @@ async def record_sale(
             from app.services.wallet_ledger import post_sale
             await post_sale(txn, created_by=txn.created_by or "")
 
-        for adj_id in adjustment_ids:
-            adj = await StockAdjustment.get(adj_id)
-            if adj:
-                await adj.set({
-                    "transaction_id": txn_id,
-                    "reference_type": "sale",
-                    "reference_id": txn_id,
-                })
+        if adjustment_ids:
+            await StockAdjustment.get_motor_collection().update_many(
+                {"_id": {"$in": [BsonObjectId(aid) for aid in adjustment_ids]}},
+                {
+                    "$set": {
+                        "transaction_id": txn_id,
+                        "reference_type": "sale",
+                        "reference_id": txn_id,
+                    }
+                },
+            )
 
         if apply_loyalty and body.customer_id:
             settings = await get_store_settings()
