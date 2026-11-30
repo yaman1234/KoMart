@@ -41,7 +41,7 @@ export function ReceiptView({ transaction: txn, tenderedAmount, branding }: Rece
   return (
     <Box
       sx={{
-        fontFamily: '"Courier New", Courier, monospace',
+        fontFamily: 'Arial, "Helvetica Neue", Helvetica, sans-serif',
         fontSize: '0.75rem',
         bgcolor: '#fffef5',
         color: '#000',
@@ -109,7 +109,7 @@ export function ReceiptView({ transaction: txn, tenderedAmount, branding }: Rece
               <Typography sx={{ fontSize: '0.7rem', fontFamily: 'inherit', color: 'text.secondary' }}>
                 {idx + 1}
               </Typography>
-              <Typography sx={{ fontSize: '0.7rem', fontFamily: 'inherit', wordBreak: 'break-word' }}>
+              <Typography sx={{ fontSize: '0.72rem', fontWeight: 600, fontFamily: 'inherit', wordBreak: 'break-word' }}>
                 {item.name}
                 {subtitle && (
                   <Box component="span" sx={{ display: 'block', color: 'text.secondary', fontSize: '0.6rem' }}>

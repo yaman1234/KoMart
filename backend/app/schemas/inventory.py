@@ -19,6 +19,7 @@ class BatchResponse(BaseModel):
     batch_number: str
     quantity: int
     received_quantity: Optional[int] = None
+    adjusted_quantity: int = 0
     unit_cost: float = 0.0
     expiry_date: Optional[str]
     purchase_order_id: Optional[str] = None

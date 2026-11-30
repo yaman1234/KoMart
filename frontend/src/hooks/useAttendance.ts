@@ -62,7 +62,7 @@ export function useAttendanceSummary(date?: string, enabled = true) {
 }
 
 export function useAttendanceRecords(
-  params?: { date?: string; userId?: string; status?: string; limit?: number },
+  params?: { date?: string; startDate?: string; endDate?: string; userId?: string; status?: string; limit?: number },
   enabled = true,
 ) {
   return useQuery({
