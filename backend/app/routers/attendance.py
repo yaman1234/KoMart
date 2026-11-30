@@ -403,21 +403,28 @@ async def get_attendance_summary(
 @router.get("/records", response_model=List[AttendanceRecordResponse])
 async def list_attendance_records(
     date: Optional[str] = Query(None, description="YYYY-MM-DD"),
+    start_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
+    end_date: Optional[str] = Query(None, description="YYYY-MM-DD"),
     user_id: Optional[str] = Query(None),
     status_filter: Optional[AttendanceStatus] = Query(None, alias="status"),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(100, ge=1, le=500),
     _: User = Depends(require_manager_or_above),
 ):
     """List attendance records with filters for managers."""
     query = []
     if date:
         query.append(AttendanceRecord.date == date)
+    else:
+        if start_date:
+            query.append(AttendanceRecord.date >= start_date)
+        if end_date:
+            query.append(AttendanceRecord.date <= end_date)
     if user_id:
         query.append(AttendanceRecord.user_id == user_id)
     if status_filter:
         query.append(AttendanceRecord.status == status_filter)
 
-    records = await AttendanceRecord.find(*query).sort("-date").limit(limit).to_list()
+    records = await AttendanceRecord.find(*query).sort("-date", "user_name").limit(limit).to_list()
     return [to_attendance_record_response(r) for r in records]
 
 

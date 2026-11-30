@@ -408,6 +408,7 @@ async def receive_stock(
         product_id=product_id,
         batch_number=batch_number,
         quantity=quantity,
+        received_quantity=quantity,
         unit_cost=landed_cost,
         expiry_date=expiry_date,
         purchase_order_id=purchase_order_id,

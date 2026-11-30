@@ -49,7 +49,14 @@ export const attendanceService = {
     return res.data;
   },
 
-  async listRecords(params?: { date?: string; userId?: string; status?: string; limit?: number }): Promise<AttendanceRecord[]> {
+  async listRecords(params?: {
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+    userId?: string;
+    status?: string;
+    limit?: number;
+  }): Promise<AttendanceRecord[]> {
     const res = await apiClient.get<AttendanceRecord[]>('/attendance/records', {
       params,
     });
