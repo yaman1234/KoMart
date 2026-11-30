@@ -6,7 +6,27 @@ import type {
   ChecklistVerifyRequest,
   ChecklistTemplateCreateRequest,
   ChecklistTemplateUpdateRequest,
+  ChecklistHistoryResponse,
+  TaskType,
 } from '../types/checklist';
+
+export interface OverviewFilters {
+  date?: string;
+  assignedToUserId?: string;
+  targetRole?: string;
+  status?: string;
+  category?: string;
+}
+
+export interface HistoryFilters {
+  startDate?: string;
+  endDate?: string;
+  assignedToUserId?: string;
+  targetRole?: string;
+  status?: string;
+  category?: string;
+  verificationStatus?: string;
+}
 
 export const checklistService = {
   getMyTodayChecklists: async (): Promise<DailyChecklist[]> => {
@@ -23,9 +43,36 @@ export const checklistService = {
     return res.data;
   },
 
-  getOverview: async (date?: string): Promise<DailyChecklist[]> => {
-    const params = date ? { date } : undefined;
+  getOverview: async (filters?: string | OverviewFilters): Promise<DailyChecklist[]> => {
+    const params =
+      typeof filters === 'string'
+        ? { date: filters }
+        : filters
+          ? {
+              date: filters.date || undefined,
+              assigned_to_user_id: filters.assignedToUserId || undefined,
+              target_role: filters.targetRole || undefined,
+              status: filters.status || undefined,
+              category: filters.category || undefined,
+            }
+          : undefined;
     const res = await apiClient.get<DailyChecklist[]>('/checklists/overview', { params });
+    return res.data;
+  },
+
+  getHistory: async (filters?: HistoryFilters): Promise<ChecklistHistoryResponse> => {
+    const params = filters
+      ? {
+          start_date: filters.startDate || undefined,
+          end_date: filters.endDate || undefined,
+          assigned_to_user_id: filters.assignedToUserId || undefined,
+          target_role: filters.targetRole || undefined,
+          status: filters.status || undefined,
+          category: filters.category || undefined,
+          verification_status: filters.verificationStatus || undefined,
+        }
+      : undefined;
+    const res = await apiClient.get<ChecklistHistoryResponse>('/checklists/history', { params });
     return res.data;
   },
 
@@ -36,6 +83,11 @@ export const checklistService = {
     targetRole: string;
     assignedToUserId?: string;
     shiftId?: string;
+    taskType?: TaskType;
+    startDate?: string;
+    dueDate?: string;
+    carryOver?: boolean;
+    requiresManagerVerification?: boolean;
     items: {
       id: string;
       title: string;
@@ -87,9 +139,19 @@ export const checklistService = {
     return res.data;
   },
 
-  generateDaily: async (date?: string): Promise<DailyChecklist[]> => {
-    const params = date ? { date } : undefined;
+  generateDaily: async (
+    date?: string,
+    includeManual = true
+  ): Promise<{ checklists: DailyChecklist[]; generatedCount: number; skippedCount: number }> => {
+    const params: Record<string, string | boolean> = { include_manual: includeManual };
+    if (date) params.date = date;
     const res = await apiClient.post<DailyChecklist[]>('/checklists/generate-daily', null, { params });
-    return res.data;
+    const generatedCount = Number(res.headers['x-generated-count'] ?? 0);
+    const skippedCount = Number(res.headers['x-skipped-count'] ?? 0);
+    return {
+      checklists: res.data,
+      generatedCount: Number.isNaN(generatedCount) ? 0 : generatedCount,
+      skippedCount: Number.isNaN(skippedCount) ? 0 : skippedCount,
+    };
   },
 };
