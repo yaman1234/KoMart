@@ -55,6 +55,10 @@ vi.mock('@/components/common/EntityAuditLog', () => ({
   EntityAuditLog: () => null,
 }));
 
+vi.mock('@/pages/purchase-orders/components/PurchaseOrderImpactDetails', () => ({
+  PurchaseOrderImpactDetails: () => null,
+}));
+
 const mockPo: PurchaseOrder = {
   id: 'po-test-1',
   orderNumber: 'PO-2026-001',
