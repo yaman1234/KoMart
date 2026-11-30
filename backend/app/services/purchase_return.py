@@ -50,7 +50,8 @@ RETURNABLE_PO_STATUSES = {
 
 
 def _parse_received_date(raw: str | None) -> str:
-    today = datetime.now(timezone.utc).date()
+    from app.services.time_nepal import today_npt
+    today = today_npt()
     value = (raw or "").strip() or today.isoformat()
     try:
         parsed = date.fromisoformat(value)
@@ -139,13 +140,23 @@ async def _next_return_number() -> str:
     from pymongo import ReturnDocument
 
     prefix = "PR-"
-    counters = PurchaseReturn.get_motor_collection().database["counters"]
+    col = PurchaseReturn.get_motor_collection()
+    counters = col.database["counters"]
     counter_id = f"pr_seq:{prefix}"
-    if await counters.find_one({"_id": counter_id}) is None:
-        existing_count = await PurchaseReturn.find({"return_number": {"$regex": f"^{prefix}"}}).count()
+    max_seq = 0
+    last_doc = await col.find_one(
+        {"return_number": {"$regex": f"^{prefix}\\d+$"}},
+        sort=[("return_number", -1)],
+    )
+    if last_doc:
+        try:
+            max_seq = int(str(last_doc["return_number"]).split("-")[-1])
+        except (ValueError, IndexError):
+            max_seq = 0
+    if max_seq > 0:
         await counters.update_one(
             {"_id": counter_id},
-            {"$setOnInsert": {"seq": existing_count}},
+            {"$max": {"seq": max_seq}},
             upsert=True,
         )
     updated = await counters.find_one_and_update(
@@ -475,7 +486,8 @@ async def create_purchase_return(
 ) -> PurchaseReturn:
     mode = body.return_mode or PurchaseReturnMode.po_linked
     settlement = body.settlement_type or ReturnSettlementType.refund
-    return_date = (body.return_date or "").strip() or datetime.now(timezone.utc).date().isoformat()
+    from app.services.time_nepal import today_npt
+    return_date = (body.return_date or "").strip() or today_npt().isoformat()
 
     qty_by_product: dict[str, int] = {}
     for raw in body.items:

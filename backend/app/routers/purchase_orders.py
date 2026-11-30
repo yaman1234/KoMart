@@ -125,6 +125,11 @@ def _normalized_totals(po: PurchaseOrder) -> dict[str, float]:
             "vat_rate": 0.0,
             "total_amount": stored,
         }
+    stored_total = round(float(getattr(po, "total_amount", 0) or 0), 2)
+    po_status = getattr(po, "status", None)
+    norm_status = po_status.value if hasattr(po_status, "value") else str(po_status or "")
+    if norm_status in ("partial", "received") and 0 <= stored_total < computed["total_amount"]:
+        computed["total_amount"] = stored_total
     return computed
 
 
@@ -258,14 +263,40 @@ def _doc_to_response(doc: dict) -> PurchaseOrderResponse:
     return _soft_response_from_doc(doc)
 
 
-async def _next_po_number() -> str:
-    settings = await get_store_settings()
-    prefix_base = (settings.purchase_order_prefix or "PO").strip().upper()
-    prefix = f"{prefix_base}-"
-    count = await PurchaseOrder.find({"order_number": {"$regex": f"^{prefix}"}}).count()
-    return f"{prefix}{str(count + 1).zfill(4)}"
-
-
+async def _next_po_number() -> str:
+    from pymongo import ReturnDocument
+
+    settings = await get_store_settings()
+    prefix_base = (settings.purchase_order_prefix or "PO").strip().upper()
+    prefix = f"{prefix_base}-"
+    col = PurchaseOrder.get_motor_collection()
+    counters = col.database["counters"]
+    counter_id = f"po_seq:{prefix}"
+    max_seq = 0
+    last_doc = await col.find_one(
+        {"order_number": {"$regex": f"^{prefix}\\d+$"}},
+        sort=[("order_number", -1)],
+    )
+    if last_doc:
+        try:
+            max_seq = int(str(last_doc["order_number"]).split("-")[-1])
+        except (ValueError, IndexError):
+            max_seq = 0
+    if max_seq > 0:
+        await counters.update_one(
+            {"_id": counter_id},
+            {"$max": {"seq": max_seq}},
+            upsert=True,
+        )
+    updated = await counters.find_one_and_update(
+        {"_id": counter_id},
+        {"$inc": {"seq": 1}},
+        upsert=True,
+        return_document=ReturnDocument.AFTER,
+    )
+    return f"{prefix}{str(int(updated['seq'])).zfill(4)}"
+
+
 # Frontend sortBy (camelCase or snake) → Mongo field. `_items_count` is computed in aggregation.
 _PO_LIST_SORT_FIELDS: dict[str, str] = {
     "order_number": "order_number",
@@ -751,7 +782,7 @@ async def update_purchase_order(
         body.discount,
         body.additional_charges,
         vat_bill=vat_bill,
-        tax_rate=await _current_tax_rate() if vat_bill else 0.0,
+        tax_rate=(float(getattr(po, "vat_rate", 0) or 0) or await _current_tax_rate()) if vat_bill else 0.0,
     )
     if totals["total_amount"] + 0.001 < amount_paid:
         raise HTTPException(
