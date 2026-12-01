@@ -32,7 +32,7 @@ export function CreatePurchaseReturnDialog({ open, onClose }: CreatePurchaseRetu
     { enabled: open && mode === 'po_linked' && !linesOpen },
   );
   const { data: supplierData, isLoading: supplierLoading } = useSuppliers(
-    { page: 1, pageSize: DEFAULT_PAGE_SIZE },
+    { page: 1, pageSize: DEFAULT_PAGE_SIZE, lean: true },
     { enabled: open && mode === 'supplier' && !linesOpen },
   );
 

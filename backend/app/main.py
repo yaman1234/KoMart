@@ -42,6 +42,7 @@ from app.routers import stock_count as stock_count_router
 from app.routers import reconciliation
 from app.routers import bank_reconciliation as bank_reconciliation_router
 from app.routers import cash_reconciliation as cash_reconciliation_router
+from app.routers import lookups as lookups_router
 
 
 @asynccontextmanager
@@ -109,6 +110,7 @@ app.include_router(attendance_router.router, prefix=API_PREFIX)
 app.include_router(shifts_router.router, prefix=API_PREFIX)
 app.include_router(leaves_router.router, prefix=API_PREFIX)
 app.include_router(checklists_router.router, prefix=API_PREFIX)
+app.include_router(lookups_router.router, prefix=API_PREFIX)
 
 
 @app.get("/health")

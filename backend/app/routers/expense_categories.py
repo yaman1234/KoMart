@@ -12,8 +12,10 @@ from app.models.expense_category import (
     ExpenseCategoryDoc,
     SYSTEM_EXPENSE_CATEGORY_CODES,
 )
+from app.services.response_cache import bump_cache, get_cached, set_cached
 
 router = APIRouter(prefix="/expense-categories", tags=["Expense Categories"])
+_EXPENSE_CATS_TTL = 300
 
 _CODE_RE = re.compile(r"^[a-z0-9][a-z0-9_]{0,39}$")
 
@@ -94,13 +96,19 @@ async def list_expense_categories(
     include_inactive: bool = False,
     _: User = Depends(get_current_user),
 ):
+    cache_key = f"expense_categories:list:{int(include_inactive)}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return [ExpenseCategoryResponse(**r) for r in cached]
     query = (
         ExpenseCategoryDoc.find()
         if include_inactive
         else ExpenseCategoryDoc.find(ExpenseCategoryDoc.is_active == True)  # noqa: E712
     )
     rows = await query.sort("label").to_list()
-    return [_to_response(r) for r in rows]
+    result = [_to_response(r) for r in rows]
+    await set_cached(cache_key, [r.model_dump() for r in result], ttl_seconds=_EXPENSE_CATS_TTL)
+    return result
 
 
 @router.post("", response_model=ExpenseCategoryResponse, status_code=status.HTTP_201_CREATED)
@@ -116,6 +124,7 @@ async def create_expense_category(
         description=body.description or "",
     )
     await doc.insert()
+    await bump_cache("expense_categories:", "lookups:")
     return _to_response(doc)
 
 
@@ -157,6 +166,7 @@ async def update_expense_category(
         update_data["is_active"] = body.is_active
 
     await doc.set(update_data)
+    await bump_cache("expense_categories:", "lookups:")
     refreshed = await ExpenseCategoryDoc.get(category_id)
     return _to_response(refreshed)  # type: ignore[arg-type]
 
@@ -175,3 +185,4 @@ async def deactivate_expense_category(
             detail="System expense categories cannot be deactivated",
         )
     await doc.set({"is_active": False, "updated_at": datetime.now(timezone.utc)})
+    await bump_cache("expense_categories:", "lookups:")

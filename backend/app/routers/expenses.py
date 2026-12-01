@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, HTTPException, status, Depends, Query, Request
 from math import ceil
 from datetime import datetime, timezone, date
@@ -133,8 +134,10 @@ async def list_expenses(
     # Sort newest-date first
     query = query.sort([("date", -1), ("created_at", -1)])
 
-    total = await query.count()
-    expenses = await query.skip((page - 1) * page_size).limit(page_size).to_list()
+    total, expenses = await asyncio.gather(
+        query.count(),
+        query.skip((page - 1) * page_size).limit(page_size).to_list(),
+    )
 
     return PaginatedResponse(
         data=[_to_response(e) for e in expenses],

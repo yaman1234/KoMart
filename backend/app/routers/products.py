@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, HTTPException, status, Depends, Query, Request
 from datetime import datetime, timezone
 from math import ceil
@@ -365,17 +366,22 @@ async def list_products(
         }.get(sort_by, sort_by)
         query = query.sort((db_sort_field, direction))
 
-    total = await query.count()
     skip = (page - 1) * page_size
     if lean:
-        products = await to_list_lean(
-            query,
-            skip=skip,
-            limit=page_size,
-            include_images=include_images,
+        total, products = await asyncio.gather(
+            query.count(),
+            to_list_lean(
+                query,
+                skip=skip,
+                limit=page_size,
+                include_images=include_images,
+            ),
         )
     else:
-        products = await query.skip(skip).limit(page_size).to_list()
+        total, products = await asyncio.gather(
+            query.count(),
+            query.skip(skip).limit(page_size).to_list(),
+        )
 
     product_ids = [str(p.id) for p in products]
     stock_map = await get_current_stock_batch(product_ids)
@@ -677,6 +683,96 @@ async def list_purchase_price_history(
         "page_size": page_size,
         "total_pages": ceil(total / page_size) if total else 1,
     }
+
+
+@router.get("/existing-keys")
+async def get_existing_product_keys(_: User = Depends(get_current_user)):
+    """Return active product names and SKUs for bulk-add duplicate validation."""
+    col = Product.get_motor_collection()
+    docs = await col.find(
+        {"is_active": True},
+        {"_id": 0, "name": 1, "sku": 1},
+    ).to_list(length=None)
+    return {
+        "names": [d["name"] for d in docs if d.get("name")],
+        "skus": [d["sku"] for d in docs if d.get("sku")],
+    }
+
+
+@router.get("/labels")
+async def get_product_labels(
+    ids: str = Query(..., description="Comma-separated product IDs"),
+    _: User = Depends(get_current_user),
+):
+    """Return minimal {id, name, sku} labels for a batch of product IDs."""
+    from beanie import PydanticObjectId
+
+    raw_ids = [s.strip() for s in ids.split(",") if s.strip()][:200]
+    oids: list[PydanticObjectId] = []
+    for raw_id in raw_ids:
+        try:
+            oids.append(PydanticObjectId(raw_id))
+        except Exception:
+            continue
+    if not oids:
+        return []
+    col = Product.get_motor_collection()
+    docs = await col.find(
+        {"_id": {"$in": oids}},
+        {"name": 1, "sku": 1},
+    ).to_list(length=len(oids))
+    return [
+        {"id": str(d["_id"]), "name": d.get("name") or "", "sku": d.get("sku") or ""}
+        for d in docs
+    ]
+
+
+@router.get("/last-purchase-unit-costs")
+async def get_last_purchase_unit_costs_batch(
+    ids: str = Query(..., description="Comma-separated product IDs"),
+    _: User = Depends(get_current_user),
+):
+    """Batch-fetch latest purchase unit cost per product ID in one aggregation."""
+    from app.models.purchase_price_history import PurchasePriceHistory
+
+    raw_ids = list(dict.fromkeys(s.strip() for s in ids.split(",") if s.strip()))[:200]
+    if not raw_ids:
+        return {}
+
+    col = PurchasePriceHistory.get_motor_collection()
+    rows = await col.aggregate([
+        {"$match": {"product_id": {"$in": raw_ids}}},
+        {"$sort": {"purchased_at": -1}},
+        {
+            "$group": {
+                "_id": "$product_id",
+                "unit_cost": {"$first": "$unit_cost"},
+                "purchased_at": {"$first": "$purchased_at"},
+                "order_number": {"$first": "$order_number"},
+                "units_per_buy_uom": {"$first": "$units_per_buy_uom"},
+                "order_uom": {"$first": "$order_uom"},
+            }
+        },
+    ]).to_list(length=len(raw_ids))
+
+    by_id: dict[str, dict] = {}
+    for row in rows:
+        pid = str(row["_id"])
+        purchased_at = row.get("purchased_at")
+        by_id[pid] = {
+            "product_id": pid,
+            "unit_cost": row.get("unit_cost"),
+            "purchased_at": purchased_at.isoformat() if hasattr(purchased_at, "isoformat") else purchased_at,
+            "order_number": row.get("order_number"),
+            "units_per_buy_uom": row.get("units_per_buy_uom"),
+            "order_uom": row.get("order_uom"),
+        }
+
+    for pid in raw_ids:
+        if pid not in by_id:
+            by_id[pid] = {"product_id": pid, "unit_cost": None, "purchased_at": None}
+
+    return by_id
 
 
 @router.get("/{product_id}/last-purchase-unit-cost")

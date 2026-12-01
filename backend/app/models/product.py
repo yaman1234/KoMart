@@ -120,6 +120,7 @@ class Product(Document):
         name = "products"
         indexes = [
             IndexModel([("supplier_id", ASCENDING)]),
+            IndexModel([("barcode", ASCENDING)]),
             IndexModel([("is_active", ASCENDING), ("name", ASCENDING)]),
             IndexModel([("is_active", ASCENDING), ("category", ASCENDING)]),
             IndexModel([("is_active", ASCENDING), ("status", ASCENDING), ("name", ASCENDING)]),
