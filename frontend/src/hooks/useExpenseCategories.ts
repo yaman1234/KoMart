@@ -54,9 +54,9 @@ export function useDeleteExpenseCategory() {
 
 export type ExpenseCategoryOption = { value: string; label: string };
 
-/** Active expense category options for dropdowns. */
-export function useExpenseCategoryOptions(includeInactive = false): ExpenseCategoryOption[] {
-  const { data } = useExpenseCategories(includeInactive);
+/** Active expense category options for dropdowns. Shares the `includeInactive=true` cache. */
+export function useExpenseCategoryOptions(): ExpenseCategoryOption[] {
+  const { data } = useExpenseCategories(true);
   return useMemo(
     () =>
       (data ?? [])

@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Response, status, Query
@@ -205,16 +206,17 @@ async def list_catalog(
     if is_trending is True:
         query = query.find(Product.is_trending == True)  # noqa: E712
 
-    total = await query.count()
-
     if sort_by and sort_order:
         direction = 1 if sort_order == "asc" else -1
         query = query.sort((sort_by, direction))
 
-    products = await to_list_lean(
-        query,
-        skip=(page - 1) * page_size,
-        limit=page_size,
+    total, products = await asyncio.gather(
+        query.count(),
+        to_list_lean(
+            query,
+            skip=(page - 1) * page_size,
+            limit=page_size,
+        ),
     )
 
     product_ids = [str(p.id) for p in products]

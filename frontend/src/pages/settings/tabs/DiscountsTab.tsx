@@ -35,12 +35,11 @@ import BlockIcon from '@mui/icons-material/Block';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import { SettingsSectionHeader } from '@/components/common/SettingsSectionHeader';
 import { useDiscountRules, useCreateDiscountRule, useUpdateDiscountRule, useDeleteDiscountRule } from '@/hooks/useDiscounts';
-import { useProducts } from '@/hooks/useProducts';
+import { useProducts, useProductLabels } from '@/hooks/useProducts';
 import { useCategoryNames } from '@/hooks/useCategories';
 import { DISCOUNT_RULE_TYPES, PRODUCT_SEARCH_PAGE_SIZE, UOM_OPTIONS } from '@/constants';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { getErrorMessage } from '@/services/apiClient';
-import { productService } from '@/services';
 import { useAuthStore } from '@/store';
 import { isAdmin, isAdminOrManager } from '@/utils';
 import { showSuccess } from '@/utils/toast';
@@ -166,44 +165,23 @@ export function DiscountsTab() {
     return [...ids];
   }, [rules, form.productIds]);
 
+  const { data: fetchedLabels = [] } = useProductLabels(allProductIds);
+
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const missing = await new Promise<string[]>((resolve) => {
-        setProductLabelCache((prev) => {
-          resolve(allProductIds.filter((id) => !prev.has(id)));
-          return prev;
-        });
-      });
-      if (cancelled || missing.length === 0) return;
-
-      const results = await Promise.all(
-        missing.map(async (id) => {
-          try {
-            const product = await productService.getById(id);
-            return { id, name: product.name, sku: product.sku };
-          } catch {
-            return { id, name: 'Unknown product', sku: undefined as string | undefined };
-          }
-        }),
-      );
-      if (cancelled) return;
-
-      setProductLabelCache((prev) => {
-        const next = new Map(prev);
-        let changed = false;
-        for (const { id, name, sku } of results) {
-          if (next.has(id)) continue;
+    if (!fetchedLabels.length) return;
+    setProductLabelCache((prev) => {
+      const next = new Map(prev);
+      let changed = false;
+      for (const { id, name, sku } of fetchedLabels) {
+        const existing = next.get(id);
+        if (!existing || existing.name !== name || existing.sku !== sku) {
           next.set(id, { name, sku });
           changed = true;
         }
-        return changed ? next : prev;
-      });
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [allProductIds]);
+      }
+      return changed ? next : prev;
+    });
+  }, [fetchedLabels]);
 
   useEffect(() => {
     if (!products.length) return;

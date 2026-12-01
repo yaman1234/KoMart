@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import APIRouter, HTTPException, status, Depends, Query
 from math import ceil
 from typing import Any
@@ -22,6 +23,7 @@ from app.schemas.supplier import (
     SupplierSummary,
     SupplierUpdate,
 )
+from app.services.response_cache import bump_cache
 
 router = APIRouter(prefix="/suppliers", tags=["Suppliers"])
 
@@ -45,6 +47,15 @@ _SORT_FIELDS = {
     "created_at": "created_at",
     "createdat": "created_at",
     "added": "created_at",
+}
+
+_SUPPLIER_OWN_SORT_FIELDS = {
+    "name",
+    "country",
+    "contact_person",
+    "phone",
+    "email",
+    "created_at",
 }
 
 _KPI_FILTER_MATCHES: dict[str, dict[str, Any]] = {
@@ -121,23 +132,55 @@ async def list_suppliers(
     sort_by: str = Query("name"),
     sort_order: str = Query("asc"),
     include_summary: bool = Query(False),
+    lean: bool = Query(False),
     _: User = Depends(get_current_user),
 ):
-    pipeline: list[dict[str, Any]] = []
+    sort_field = _SORT_FIELDS.get((sort_by or "").strip().lower().replace("-", "_"), "name")
+    direction = ASCENDING if (sort_order or "").strip().lower() == "asc" else DESCENDING
+    sort_spec: dict[str, int] = {sort_field: direction}
+    if sort_field != "name":
+        sort_spec["name"] = ASCENDING
+    sort_spec["_id"] = ASCENDING
+
+    search_match: dict[str, Any] = {}
     if search.strip():
         escaped = re.escape(search.strip())
         pattern = {"$regex": escaped, "$options": "i"}
-        pipeline.append({
-            "$match": {
-                "$or": [
-                    {"name": pattern},
-                    {"contact_person": pattern},
-                    {"phone": pattern},
-                    {"country": pattern},
-                    {"email": pattern},
-                ]
-            }
-        })
+        search_match = {
+            "$or": [
+                {"name": pattern},
+                {"contact_person": pattern},
+                {"phone": pattern},
+                {"country": pattern},
+                {"email": pattern},
+            ]
+        }
+
+    kpi_key = (kpi_filter or "").strip().lower()
+    if lean and not include_summary and not kpi_key and sort_field in _SUPPLIER_OWN_SORT_FIELDS:
+        collection = Supplier.get_motor_collection()
+        sort_tuples = list(sort_spec.items())
+        total, docs = await asyncio.gather(
+            collection.count_documents(search_match),
+            collection.find(search_match)
+            .sort(sort_tuples)
+            .skip((page - 1) * page_size)
+            .limit(page_size)
+            .to_list(length=page_size),
+        )
+        rows = [_agg_doc_to_response(doc) for doc in docs]
+        return SupplierListResponse(
+            data=rows,
+            total=total,
+            page=page,
+            page_size=page_size,
+            total_pages=ceil(total / page_size) if total else 1,
+            summary=SupplierSummary(),
+        )
+
+    pipeline: list[dict[str, Any]] = []
+    if search_match:
+        pipeline.append({"$match": search_match})
 
     pipeline.extend([
         {"$addFields": {"_id_str": {"$toString": "$_id"}}},
@@ -208,14 +251,6 @@ async def list_suppliers(
         },
     ])
 
-    sort_field = _SORT_FIELDS.get((sort_by or "").strip().lower().replace("-", "_"), "name")
-    direction = ASCENDING if (sort_order or "").strip().lower() == "asc" else DESCENDING
-    sort_spec: dict[str, int] = {sort_field: direction}
-    if sort_field != "name":
-        sort_spec["name"] = ASCENDING
-    sort_spec["_id"] = ASCENDING
-
-    kpi_key = (kpi_filter or "").strip().lower()
     kpi_match_stages: list[dict[str, Any]] = (
         [{"$match": _KPI_FILTER_MATCHES[kpi_key]}] if kpi_key in _KPI_FILTER_MATCHES else []
     )
@@ -287,6 +322,7 @@ async def list_suppliers(
 async def create_supplier(body: SupplierCreate, _: User = Depends(require_manager_or_above)):
     supplier = Supplier(**body.model_dump())
     await supplier.insert()
+    await bump_cache("lookups:")
     return _to_response(supplier)
 
 
@@ -304,4 +340,5 @@ async def update_supplier(
     update_data = {k: v for k, v in body.model_dump().items() if v is not None}
     if update_data:
         await supplier.set(update_data)
+        await bump_cache("lookups:")
     return _to_response(supplier)

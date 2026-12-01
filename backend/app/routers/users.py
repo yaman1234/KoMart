@@ -13,8 +13,11 @@ from app.models.user import User, UserRole
 from app.schemas.user import UserCreate, UserUpdate, UserMeUpdate, UserListItem, AssignableUserItem
 from app.models.audit_log import AuditModule
 from app.services.audit import log_audit, user_snapshot
+from app.services.response_cache import bump_cache, get_cached, set_cached
 
 router = APIRouter(prefix="/users", tags=["Users"])
+_ASSIGNABLE_USERS_KEY = "users:assignable"
+_ASSIGNABLE_USERS_TTL = 120
 
 
 async def _get_user_or_404(user_id: str) -> User:
@@ -55,13 +58,15 @@ async def update_me(
         update_data["name"] = body.name
     if body.password is not None:
         update_data["hashed_password"] = hash_password(body.password)
+    refreshed = current_user
     if update_data:
         uid = str(current_user.id)
         await current_user.set(update_data)
         invalidate_user_cache(uid)
+        await bump_cache("users:", "lookups:")
         if body.password is not None:
             await revoke_all_user_tokens(uid)
-        refreshed = await User.get(current_user.id)
+        refreshed = await User.get(current_user.id) or current_user
         await log_audit(
             module=AuditModule.users,
             action="update_me",
@@ -70,21 +75,29 @@ async def update_me(
             entity_type="user",
             entity_id=uid,
             previous=before,
-            new=user_snapshot(refreshed),  # type: ignore[arg-type]
+            new=user_snapshot(refreshed),
         )
-    refreshed = await User.get(current_user.id)
-    return _to_list_item(refreshed)  # type: ignore[arg-type]
+    return _to_list_item(refreshed)
 
 
 @router.get("/assignable", response_model=List[AssignableUserItem])
 async def list_assignable_users(_: User = Depends(require_manager_or_above)):
-    users = await User.find(User.is_active == True).to_list()  # noqa: E712
-    allowed = {UserRole.admin, UserRole.manager, UserRole.cashier}
-    return [
-        AssignableUserItem(id=str(u.id), name=u.name, role=u.role)
-        for u in users
-        if u.role in allowed
+    cached = await get_cached(_ASSIGNABLE_USERS_KEY)
+    if cached is not None:
+        return [AssignableUserItem(**item) for item in cached]
+
+    allowed = [UserRole.admin.value, UserRole.manager.value, UserRole.cashier.value]
+    docs = await (
+        User.get_motor_collection()
+        .find({"is_active": True, "role": {"$in": allowed}}, {"name": 1, "role": 1})
+        .to_list(length=None)
+    )
+    items = [
+        AssignableUserItem(id=str(d["_id"]), name=d.get("name", ""), role=d["role"])
+        for d in docs
     ]
+    await set_cached(_ASSIGNABLE_USERS_KEY, [item.model_dump() for item in items], ttl_seconds=_ASSIGNABLE_USERS_TTL)
+    return items
 
 
 @router.get("", response_model=List[UserListItem])
@@ -108,6 +121,7 @@ async def create_user(
         role=body.role,
     )
     await user.insert()
+    await bump_cache("users:", "lookups:")
     await log_audit(
         module=AuditModule.users,
         action="create",
@@ -156,13 +170,15 @@ async def update_user(
     if body.is_active is not None:
         update_data["is_active"] = body.is_active
 
+    refreshed = user
     if update_data:
         await user.set(update_data)
         invalidate_user_cache(user_id)
+        await bump_cache("users:", "lookups:")
         if body.password is not None or body.is_active is False:
             await revoke_all_user_tokens(user_id)
-        refreshed = await User.get(user_id)
-        after = user_snapshot(refreshed)  # type: ignore[arg-type]
+        refreshed = await User.get(user_id) or user
+        after = user_snapshot(refreshed)
         await log_audit(
             module=AuditModule.users,
             action="update",
@@ -173,8 +189,7 @@ async def update_user(
             previous=before,
             new=after,
         )
-    refreshed = await User.get(user_id)
-    return _to_list_item(refreshed)  # type: ignore[arg-type]
+    return _to_list_item(refreshed)
 
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -189,6 +204,7 @@ async def deactivate_user(
     before = user_snapshot(user)
     await user.set({"is_active": False})
     invalidate_user_cache(user_id)
+    await bump_cache("users:", "lookups:")
     await revoke_all_user_tokens(user_id)
     await log_audit(
         module=AuditModule.users,

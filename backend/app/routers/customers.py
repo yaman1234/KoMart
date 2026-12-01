@@ -1,3 +1,4 @@
+import asyncio
 import re
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from math import ceil
@@ -60,8 +61,10 @@ async def list_customers(
     if search_filter:
         query = query.find(search_filter)
 
-    total = await query.count()
-    customers = await query.sort("-created_at").skip((page - 1) * page_size).limit(page_size).to_list()
+    total, customers = await asyncio.gather(
+        query.count(),
+        query.sort("-created_at").skip((page - 1) * page_size).limit(page_size).to_list(),
+    )
     return PaginatedResponse(
         data=[_to_response(c) for c in customers],
         total=total,

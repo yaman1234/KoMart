@@ -1,16 +1,17 @@
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { QUERY_KEYS } from '@/constants';
+import { QUERY_KEYS, STALE_TIME } from '@/constants';
 import { supplierService } from '@/services';
 import type { ListQueryParams, Supplier } from '@/types';
 
 export function useSuppliers(
   params?: ListQueryParams,
-  options?: { enabled?: boolean },
+  options?: { enabled?: boolean; staleTime?: number },
 ) {
   return useQuery({
     queryKey: [...QUERY_KEYS.suppliers, params],
     queryFn: () => supplierService.getAll(params),
     enabled: options?.enabled ?? true,
+    staleTime: options?.staleTime ?? (params?.lean ? STALE_TIME.static : undefined),
     placeholderData: keepPreviousData,
   });
 }

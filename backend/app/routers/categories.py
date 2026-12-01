@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, status, Depends
+from fastapi import APIRouter, HTTPException, Response, status, Depends
 from pydantic import BaseModel, Field
 from typing import List, Optional
 import re
@@ -9,11 +9,14 @@ from app.auth.dependencies import (
     require_manager_or_above,
     require_admin_only,
 )
+from app.http_cache import set_public_cache
 from app.models.user import User
 from app.models.category import Category
 from app.services.category_sync import propagate_category_rename
+from app.services.response_cache import bump_cache, get_cached, set_cached
 
 router = APIRouter(prefix="/categories", tags=["Categories"])
+_CATEGORIES_TTL = 300
 
 _CODE_RE = re.compile(r"^\d{2}$")
 
@@ -63,13 +66,22 @@ def _to_response(c: Category) -> CategoryResponse:
 
 @router.get("", response_model=List[CategoryResponse])
 async def list_categories(
+    response: Response,
     include_inactive: bool = False,
     user: Optional[User] = Depends(get_optional_user),
 ):
     allow_inactive = include_inactive and user is not None and user.role in ("admin", "manager")
+    if not allow_inactive:
+        set_public_cache(response, max_age=60, s_maxage=300)
+    cache_key = f"categories:list:{int(allow_inactive)}"
+    cached = await get_cached(cache_key)
+    if cached is not None:
+        return [CategoryResponse(**c) for c in cached]
     query = Category.find() if allow_inactive else Category.find(Category.is_active == True)  # noqa: E712
     categories = await query.sort("name").to_list()
-    return [_to_response(c) for c in categories]
+    result = [_to_response(c) for c in categories]
+    await set_cached(cache_key, [r.model_dump() for r in result], ttl_seconds=_CATEGORIES_TTL)
+    return result
 
 
 @router.post("", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
@@ -86,6 +98,7 @@ async def create_category(body: CategoryCreate, _: User = Depends(require_manage
         next_sku_seq=1,
     )
     await category.insert()
+    await bump_cache("categories:", "lookups:")
     return _to_response(category)
 
 
@@ -112,6 +125,7 @@ async def update_category(
         await category.set(update_data)
         if body.name is not None:
             await propagate_category_rename(category_id, body.name)
+        await bump_cache("categories:", "lookups:")
     refreshed = await Category.get(category_id)
     return _to_response(refreshed)  # type: ignore[arg-type]
 
@@ -122,3 +136,4 @@ async def deactivate_category(category_id: str, _: User = Depends(require_admin_
     if not category:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Category not found")
     await category.set({"is_active": False})
+    await bump_cache("categories:", "lookups:")

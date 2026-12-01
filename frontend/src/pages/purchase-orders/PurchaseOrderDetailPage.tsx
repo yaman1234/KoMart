@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Box,
   Button,
@@ -51,6 +51,7 @@ import {
   useUpdatePurchaseOrderBill,
 } from '@/hooks/usePurchaseOrders';
 import { usePurchaseReturns, useReturnableLines } from '@/hooks/usePurchaseReturns';
+import { useLastPurchaseUnitCosts } from '@/hooks/useProducts';
 import { useProductCatalog } from '@/hooks/useProductCatalog';
 import { PoReturnDialog } from '@/pages/purchase-orders/components/PoReturnDialog';
 import { formatCurrency, canManagePurchaseOrders, navigateBack } from '@/utils';
@@ -88,12 +89,6 @@ import { PoEntryFlowHelp } from '@/pages/purchase-orders/components/PoEntryFlowH
 import { PurchaseOrderImpactDetails } from '@/pages/purchase-orders/components/PurchaseOrderImpactDetails';
 import { excelCellSx, noNumberSpinnerSx } from '@/pages/purchase-orders/inputStyles';
 import { EntityAuditLog } from '@/components/common/EntityAuditLog';
-
-type LastBuyInfo = {
-  unitCost: number | null;
-  purchasedAt: string | null;
-  orderNumber?: string | null;
-};
 
 const PAYMENT_SCHEMA = z.object({
   amount: z.number({ error: 'Amount is required' }).positive('Amount must be positive'),
@@ -161,7 +156,6 @@ export function PurchaseOrderDetailPage() {
   const [billImagesEdit, setBillImagesEdit] = useState<string[]>([]);
   const [billUploading, setBillUploading] = useState(false);
   const [billError, setBillError] = useState('');
-  const [lastBuyMap, setLastBuyMap] = useState<Record<string, LastBuyInfo>>({});
   const [quickViewProduct, setQuickViewProduct] = useState<Product | null>(null);
   const [quickViewLoading, setQuickViewLoading] = useState(false);
   const [receiveConfirmOpen, setReceiveConfirmOpen] = useState(false);
@@ -184,7 +178,6 @@ export function PurchaseOrderDetailPage() {
   });
 
   const { data: po, isLoading, isError } = usePurchaseOrder(id ?? '');
-  const { products: catalogProducts } = useProductCatalog();
   const statusMutation = useUpdatePurchaseOrderStatus();
   const receiveMutation = useReceivePurchaseOrderItems();
   const paymentMutation = useRecordPurchaseOrderPayment();
@@ -195,6 +188,12 @@ export function PurchaseOrderDetailPage() {
   const returns = returnsData?.data ?? [];
 
   const canReceive = po?.status === 'ordered' || po?.status === 'partial';
+  const { products: catalogProducts } = useProductCatalog({ enabled: canReceive });
+  const poItemProductIds = useMemo(
+    () => [...new Set((po?.items ?? []).map((i) => i.productId))],
+    [po?.items],
+  );
+  const { data: lastBuyMap = {} } = useLastPurchaseUnitCosts(poItemProductIds);
   const amountPaid = po?.amountPaid ?? 0;
   const remaining = po ? Math.max(0, Math.round((po.totalAmount - amountPaid) * 100) / 100) : 0;
   const overpaid = po ? Math.max(0, Math.round((amountPaid - po.totalAmount) * 100) / 100) : 0;
@@ -207,33 +206,6 @@ export function PurchaseOrderDetailPage() {
     for (const p of catalogProducts) map.set(p.id, p);
     return map;
   }, [catalogProducts]);
-
-  useEffect(() => {
-    if (!po?.items?.length) {
-      setLastBuyMap({});
-      return;
-    }
-    const ids = [...new Set(po.items.map((i) => i.productId))];
-    let cancelled = false;
-    void Promise.all(
-      ids.map(async (productId) => {
-        try {
-          const res = await productService.getLastPurchaseUnitCost(productId);
-          return [productId, {
-            unitCost: res.unitCost,
-            purchasedAt: res.purchasedAt,
-            orderNumber: res.orderNumber ?? null,
-          }] as const;
-        } catch {
-          return [productId, { unitCost: null, purchasedAt: null, orderNumber: null }] as const;
-        }
-      }),
-    ).then((entries) => {
-      if (cancelled) return;
-      setLastBuyMap(Object.fromEntries(entries));
-    });
-    return () => { cancelled = true; };
-  }, [po?.id, po?.items]);
 
   const seedReceiveSelection = (productId: string, remainingQty: number): ReceiveSelection => {
     const catalog = productById.get(productId);

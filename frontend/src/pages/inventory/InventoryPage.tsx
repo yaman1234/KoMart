@@ -106,7 +106,7 @@ export function InventoryPage() {
     clampPage(data?.total);
   }, [clampPage, data?.total]);
   const { data: stats } = useInventoryStats();
-  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
+  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE, lean: true });
   const adjustMutation = useAdjustStock();
 
   const suppliers = suppliersData?.data ?? [];
