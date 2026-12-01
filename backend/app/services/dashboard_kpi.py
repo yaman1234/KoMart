@@ -722,7 +722,6 @@ async def build_kpi_flow(metric: str) -> list[dict[str, Any]]:
 
 
 async def build_operational_expenses(days: int = 30) -> list[dict[str, Any]]:
-    from app.services.expense_helpers import PO_PAYMENT_MATCH, SETUP_INVESTMENT_MATCH
     from app.services.response_cache import get_cached, set_cached
     from app.services.time_nepal import today_npt
 
@@ -737,7 +736,12 @@ async def build_operational_expenses(days: int = 30) -> list[dict[str, Any]]:
         {
             "$match": {
                 "date": {"$gte": start_d.isoformat(), "$lte": today.isoformat()},
-                "$nor": [SETUP_INVESTMENT_MATCH, PO_PAYMENT_MATCH],
+                "$nor": [
+                    {"is_setup_cost": True},
+                    {"category": ExpenseCategory.setup_investment.value},
+                    {"category": ExpenseCategory.purchase_order.value},
+                    {"purchase_order_id": {"$nin": [None, ""]}},
+                ],
             }
         },
         {"$group": {"_id": "$category", "amount": {"$sum": "$amount"}}},

@@ -206,6 +206,7 @@ export function ReportsPage() {
           border: '1px solid',
           borderColor: 'divider',
           bgcolor: 'background.paper',
+          overflow: 'hidden',
         }}
       >
         <Tabs
@@ -213,6 +214,7 @@ export function ReportsPage() {
           onChange={handleTabChange}
           variant="scrollable"
           scrollButtons="auto"
+          allowScrollButtonsMobile
           sx={{
             px: 1,
             '& .MuiTab-root': {

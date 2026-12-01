@@ -69,33 +69,39 @@ export function TopBar({ title }: TopBarProps) {
           borderBottom: `1px solid ${theme.palette.divider}`,
         }}
       >
-        <Toolbar sx={{ gap: 1 }}>
+        <Toolbar sx={{ gap: { xs: 0.5, sm: 1 }, px: { xs: 1, sm: 2 }, minHeight: { xs: 56, sm: 64 } }}>
           {isMobile && (
-            <IconButton edge="start" onClick={toggleSidebar}>
+            <IconButton edge="start" onClick={toggleSidebar} aria-label="Open navigation menu">
               <MenuIcon />
             </IconButton>
           )}
 
           {title && (
-            <Typography variant="h6" sx={{ fontWeight: 600, flex: 1 }}>
+            <Typography variant="h6" noWrap sx={{ fontWeight: 600, minWidth: 0, fontSize: { xs: '1rem', sm: '1.125rem' } }}>
               {title}
             </Typography>
           )}
 
-          <Box sx={{ flex: 1 }} />
+          <Box sx={{ flex: 1, minWidth: 0 }} />
 
           <TopBarAttendanceWidget />
           <TopBarChecklistWidget />
 
           <Tooltip title="Go to Home">
-            <Button
-              startIcon={<HomeIcon />}
-              onClick={() => navigate('/')}
-              variant="contained"
-              size="small"
-            >
-              Home
-            </Button>
+            {isMobile ? (
+              <IconButton onClick={() => navigate('/')} color="primary" size="small" aria-label="Go to Home">
+                <HomeIcon />
+              </IconButton>
+            ) : (
+              <Button
+                startIcon={<HomeIcon />}
+                onClick={() => navigate('/')}
+                variant="contained"
+                size="small"
+              >
+                Home
+              </Button>
+            )}
           </Tooltip>
 
           <Tooltip title="Toggle theme">

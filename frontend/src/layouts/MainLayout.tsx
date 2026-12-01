@@ -18,7 +18,7 @@ export function MainLayout({ title }: MainLayoutProps) {
   useScrollRestoration(containerRef);
 
   return (
-    <Box sx={{ display: 'flex', height: '100vh', bgcolor: 'background.default', overflow: 'hidden' }}>
+    <Box sx={{ display: 'flex', height: ['100vh', '100dvh'], bgcolor: 'background.default', overflow: 'hidden' }}>
       <Sidebar />
       <Box
         component="main"
@@ -45,10 +45,8 @@ export function MainLayout({ title }: MainLayoutProps) {
             minHeight: 0,
             minWidth: 0,
             overflow: 'auto',
-            py: isFullWidth ? 1.5 : 3,
-            ...(isFullWidth
-              ? { pl: { xs: 1.5, sm: 2 }, pr: { xs: 1.5, sm: 2 } }
-              : {}),
+            py: isFullWidth ? { xs: 1, sm: 1.5 } : { xs: 2, sm: 3 },
+            px: isFullWidth ? { xs: 1, sm: 2 } : { xs: 1.5, sm: 2, md: 3 },
           }}
         >
           <Outlet />

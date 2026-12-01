@@ -59,7 +59,7 @@ export function SettingsPage() {
       <PageHeader title="Settings" subtitle="Store configuration, users, categories, UOM, expenses, discounts, and audit logs" />
 
       <Box sx={{ borderBottom: 1, borderColor: 'divider', mb: 3 }}>
-        <Tabs value={activeTab} onChange={handleTabChange}>
+        <Tabs value={activeTab} onChange={handleTabChange} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile>
           <Tab
             value="store"
             label="Store Info"

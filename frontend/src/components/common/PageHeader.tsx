@@ -61,9 +61,9 @@ export function PageHeader({ breadcrumbs, action, subtitle, subtitleEnd, subtitl
         mb: action || hasBreadcrumbs || subtitle || subtitleEnd || subtitleEndLabel ? 2 : 0,
       }}
     >
-      <Box>
+      <Box sx={{ minWidth: 0 }}>
         {hasBreadcrumbs && (
-          <Breadcrumbs>
+          <Breadcrumbs sx={{ '& .MuiBreadcrumbs-ol': { flexWrap: 'wrap' } }}>
             {breadcrumbs!.map((crumb, i) => {
               const targetPath = crumb.path ? (getLastListUrl(crumb.path) || crumb.path) : undefined;
               return targetPath ? (
@@ -86,19 +86,19 @@ export function PageHeader({ breadcrumbs, action, subtitle, subtitleEnd, subtitl
           </Breadcrumbs>
         )}
         {subtitle ? (
-          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 2, mt: hasBreadcrumbs ? 0.5 : 0 }}>
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 1.5, mt: hasBreadcrumbs ? 0.5 : 0 }}>
             <Typography variant="body2" color="text.secondary">
               {subtitle}
             </Typography>
             {renderSubtitleEnd()}
           </Box>
         ) : renderSubtitleEnd() ? (
-          <Box sx={{ mt: hasBreadcrumbs ? 0.5 : 0, textAlign: 'right' }}>
+          <Box sx={{ mt: hasBreadcrumbs ? 0.5 : 0, textAlign: { xs: 'left', sm: 'right' } }}>
             {renderSubtitleEnd()}
           </Box>
         ) : null}
       </Box>
-      {action && <Box sx={{ flexShrink: 0 }}>{action}</Box>}
+      {action && <Box sx={{ flexShrink: 0, maxWidth: '100%' }}>{action}</Box>}
     </Box>
   );
 }

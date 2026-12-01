@@ -33,7 +33,11 @@ import {
   ToggleButton,
   Chip,
   CircularProgress,
+  Drawer,
+  Collapse,
 } from '@mui/material';
+import CloseIcon from '@mui/icons-material/Close';
+import FilterListIcon from '@mui/icons-material/FilterList';
 import SearchIcon from '@mui/icons-material/Search';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import AddIcon from '@mui/icons-material/Add';
@@ -186,14 +190,14 @@ const ProductCard = memo(function ProductCard({ product, qtyInCart, discountLabe
         bgcolor: 'background.paper',
       }}
     >
-      <CardActionArea
-        onClick={handleAdd}
-        disabled={cardDisabled}
-        sx={{
-          flexShrink: 0,
-          '&:hover .pos-product-image': cardDisabled ? {} : { opacity: 0.88 },
-        }}
-      >
+      <Box sx={{ position: 'relative', flexShrink: 0 }}>
+        <CardActionArea
+          onClick={handleAdd}
+          disabled={cardDisabled}
+          sx={{
+            '&:hover .pos-product-image': cardDisabled ? {} : { opacity: 0.88 },
+          }}
+        >
         {/* Image section with qty overlay — only tap target for add-to-cart */}
         <Box
           className="pos-product-image"
@@ -298,15 +302,14 @@ const ProductCard = memo(function ProductCard({ product, qtyInCart, discountLabe
               position: 'absolute',
               bottom: 6,
               left: 6,
-              right: 6,
+              right: 40,
               zIndex: 1,
               display: 'flex',
               alignItems: 'flex-end',
-              justifyContent: 'space-between',
               gap: 0.5,
             }}
           >
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.4, minWidth: 0, flex: '1 1 auto', pr: 0.5 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.4, minWidth: 0, flex: '1 1 auto' }}>
               {visibleTags.map((tag) => (
                 <Chip key={tag} label={tag} size="small" sx={POS_IMAGE_CHIP_SX} />
               ))}
@@ -314,30 +317,34 @@ const ProductCard = memo(function ProductCard({ product, qtyInCart, discountLabe
                 <Chip label={`+${hiddenTagCount}`} size="small" sx={POS_IMAGE_CHIP_SX} />
               )}
             </Box>
-            <IconButton
-              size="small"
-              aria-label="View product details"
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                onViewDetails(product);
-              }}
-              sx={{
-                width: 28,
-                height: 28,
-                flexShrink: 0,
-                bgcolor: 'rgba(0,0,0,0.62)',
-                color: 'common.white',
-                border: '1px solid rgba(255,255,255,0.2)',
-                backdropFilter: 'blur(4px)',
-                '&:hover': { bgcolor: 'rgba(0,0,0,0.78)' },
-              }}
-            >
-              <VisibilityIcon sx={{ fontSize: 16 }} />
-            </IconButton>
           </Box>
         </Box>
-      </CardActionArea>
+        </CardActionArea>
+        <IconButton
+          size="small"
+          aria-label="View product details"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onViewDetails(product);
+          }}
+          sx={{
+            position: 'absolute',
+            bottom: 6,
+            right: 6,
+            zIndex: 2,
+            width: 28,
+            height: 28,
+            bgcolor: 'rgba(0,0,0,0.62)',
+            color: 'common.white',
+            border: '1px solid rgba(255,255,255,0.2)',
+            backdropFilter: 'blur(4px)',
+            '&:hover': { bgcolor: 'rgba(0,0,0,0.78)' },
+          }}
+        >
+          <VisibilityIcon sx={{ fontSize: 16 }} />
+        </IconButton>
+      </Box>
 
       {/* Info section — not clickable for add-to-cart */}
       <CardContent
@@ -609,6 +616,8 @@ export function POSPage() {
     setFilter('cartCollapsed', typeof v === 'function' ? v(cartCollapsed) : v);
   };
   const setSearch = (v: string) => setFilter('search', v);
+  const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [receipt, setReceipt] = useState<Transaction | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -960,11 +969,12 @@ export function POSPage() {
           flexDirection: 'column',
           minWidth: 0,
           minHeight: 0,
-          pr: { xs: 1.5, sm: 2 },
+          pr: { xs: 0, md: 2 },
+          pb: { xs: 9, md: 0 },
           overflow: 'hidden',
         }}
       >
-        <Paper sx={{ p: 2, mb: 2 }}>
+        <Paper sx={{ p: { xs: 1, sm: 2 }, mb: { xs: 1, sm: 2 } }}>
           {attendanceActive && attendanceToday && !attendanceToday.hasClockedIn && (
             <Alert
               severity={storeSettings?.attendanceConfig?.requireClockInForPos ? 'error' : 'warning'}
@@ -983,61 +993,98 @@ export function POSPage() {
                       showApiError(err, 'Failed to clock in');
                     }
                   }}
-                  sx={{ bgcolor: 'rgba(255,255,255,0.15)', fontWeight: 600 }}
+                  sx={{ bgcolor: 'rgba(255,255,255,0.15)', fontWeight: 600, whiteSpace: 'nowrap', px: { xs: 1, sm: 1.5 } }}
                 >
-                  Clock In Now
+                  {isMobile ? 'Clock In' : 'Clock In Now'}
                 </Button>
               }
-              sx={{ mb: 1.5, borderRadius: 1.5, py: 0.5, alignItems: 'center' }}
+              sx={{
+                mb: { xs: 1, sm: 1.5 },
+                borderRadius: 1.5,
+                py: { xs: 0.25, sm: 0.5 },
+                px: { xs: 1.25, sm: 2 },
+                alignItems: 'center',
+                '& .MuiAlert-message': { py: { xs: 0.25, sm: 0.5 }, fontSize: { xs: '0.8rem', sm: '0.875rem' } },
+                '& .MuiAlert-action': { pt: 0, pl: 1 },
+              }}
             >
-              {storeSettings?.attendanceConfig?.requireClockInForPos
-                ? 'Clock-In Required: Store policy requires clocking in before processing POS sales.'
-                : "You are not clocked in for today's shift yet."}
+              {isMobile
+                ? (storeSettings?.attendanceConfig?.requireClockInForPos
+                    ? 'Clock-in required for POS'
+                    : 'Not clocked in yet')
+                : (storeSettings?.attendanceConfig?.requireClockInForPos
+                    ? 'Clock-In Required: Store policy requires clocking in before processing POS sales.'
+                    : "You are not clocked in for today's shift yet.")}
             </Alert>
           )}
-          <TextField
-            fullWidth
-            inputRef={searchInputRef}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              void handleBarcodeScan();
-            }}
-            autoFocus={!isMobile && !paymentOpen}
-            placeholder="Search products or scan barcode..."
-            size="small"
-            disabled={barcodeLookupBusy}
-            slotProps={{
-              input: {
-                startAdornment: (
-                  <InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>
-                ),
-                endAdornment: (
-                  <InputAdornment position="end">
-                    {barcodeLookupBusy ? (
-                      <CircularProgress size={18} sx={{ mr: 0.5 }} />
-                    ) : (
-                      <Tooltip title="Focus for barcode scanner">
-                        <IconButton
-                          size="small"
-                          aria-label="Focus for barcode scanner"
-                          onClick={() => searchInputRef.current?.focus()}
-                        >
-                          <QrCodeScannerIcon />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                  </InputAdornment>
-                ),
-              },
-            }}
-          />
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+            <TextField
+              fullWidth
+              inputRef={searchInputRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void handleBarcodeScan();
+              }}
+              autoFocus={!isMobile && !paymentOpen}
+              placeholder="Search products or scan barcode..."
+              size="small"
+              disabled={barcodeLookupBusy}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>
+                  ),
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      {barcodeLookupBusy ? (
+                        <CircularProgress size={18} sx={{ mr: 0.5 }} />
+                      ) : (
+                        <Tooltip title="Focus for barcode scanner">
+                          <IconButton
+                            size="small"
+                            aria-label="Focus for barcode scanner"
+                            onClick={() => searchInputRef.current?.focus()}
+                          >
+                            <QrCodeScannerIcon />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+            {isMobile && (() => {
+              const activeFilterCount =
+                (categoryFilter ? 1 : 0) +
+                (supplierIdFilter ? 1 : 0) +
+                (offerOnly ? 1 : 0) +
+                (popularOnly ? 1 : 0) +
+                (trendingOnly ? 1 : 0) +
+                (priceSort ? 1 : 0);
+              return (
+                <Badge badgeContent={activeFilterCount} color="primary" overlap="circular">
+                  <Button
+                    variant={mobileFiltersOpen || activeFilterCount > 0 ? 'contained' : 'outlined'}
+                    size="small"
+                    startIcon={<FilterListIcon />}
+                    onClick={() => setMobileFiltersOpen((v) => !v)}
+                    sx={{ minWidth: 0, px: 1.25, height: 40, whiteSpace: 'nowrap', flexShrink: 0 }}
+                  >
+                    Filters
+                  </Button>
+                </Badge>
+              );
+            })()}
+          </Box>
         </Paper>
 
-        <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
-          <FormControl size="small" sx={{ minWidth: 140 }}>
+        <Collapse in={!isMobile || mobileFiltersOpen} unmountOnExit={false}>
+        <Box sx={{ display: 'flex', gap: 1, mb: { xs: 1.25, sm: 2 }, flexWrap: 'wrap', alignItems: 'center' }}>
+          <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 4px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
             <InputLabel>Category</InputLabel>
             <Select
               value={categoryFilter}
@@ -1051,7 +1098,7 @@ export function POSPage() {
             </Select>
           </FormControl>
 
-          <FormControl size="small" sx={{ minWidth: 140 }}>
+          <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 4px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
             <InputLabel>Supplier</InputLabel>
             <Select
               value={supplierIdFilter}
@@ -1108,6 +1155,7 @@ export function POSPage() {
             </ToggleButton>
           </ToggleButtonGroup>
         </Box>
+        </Collapse>
 
         <Box sx={{ flex: 1, overflow: 'auto' }}>
           <Grid container spacing={1.5} columns={{ xs: 1, sm: 2, md: 3 }}>
@@ -1148,27 +1196,53 @@ export function POSPage() {
         </Box>
       </Box>
 
-      {/* ── Right: Cart Panel (collapsible, flush to right edge) ── */}
-      <Paper
-        elevation={2}
-        sx={(theme) => ({
-          width: cartCollapsed ? DRAWER_COLLAPSED : CART_EXPANDED_WIDTH,
-          flexShrink: 0,
-          minWidth: 0,
-          boxSizing: 'border-box',
-          display: 'flex',
-          flexDirection: 'column',
-          p: cartCollapsed ? 0.5 : { xs: 1.5, sm: 2 },
-          borderRadius: '12px 0 0 12px',
-          borderRight: 0,
-          alignSelf: 'stretch',
-          minHeight: 0,
-          maxHeight: '100%',
-          overflow: 'hidden',
-          transition: theme.transitions.create('width'),
-        })}
-      >
-        {cartCollapsed ? (
+      {/* ── Right: Cart Panel (desktop collapsible rail, mobile bottom bar + drawer) ── */}
+      {isMobile && (
+        <Paper
+          elevation={6}
+          sx={{
+            position: 'fixed',
+            bottom: 0,
+            left: 0,
+            right: 0,
+            zIndex: (t) => t.zIndex.appBar,
+            px: 1.5,
+            py: 1,
+            borderRadius: '12px 12px 0 0',
+            borderTop: 1,
+            borderColor: 'divider',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1,
+          }}
+        >
+          <Button
+            variant="outlined"
+            onClick={() => setMobileCartOpen(true)}
+            startIcon={
+              <Badge badgeContent={totalUnits} invisible={totalUnits === 0} sx={qtyBadgeSx}>
+                <ShoppingCartIcon fontSize="small" />
+              </Badge>
+            }
+            sx={{ flex: 1, justifyContent: 'flex-start', py: 1, fontWeight: 600, minWidth: 0 }}
+          >
+            <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {totalUnits === 0 ? 'Cart Empty' : `${totalUnits} item${totalUnits === 1 ? '' : 's'} · ${formatCurrency(total)}`}
+            </Box>
+          </Button>
+          <Button
+            variant="contained"
+            disabled={items.length === 0 || isClockInBlocked}
+            onClick={openPaymentModal}
+            sx={{ py: 1, px: 2.5, fontWeight: 700, flexShrink: 0 }}
+          >
+            {isClockInBlocked ? 'Clock In' : 'Pay'}
+          </Button>
+        </Paper>
+      )}
+
+      {(() => {
+        const cartInner = (!isMobile && cartCollapsed) ? (
           <CollapsedCartRail
             totalUnits={totalUnits}
             total={total}
@@ -1215,9 +1289,13 @@ export function POSPage() {
               Clear
             </Button>
           )}
-          <Tooltip title="Collapse cart">
-            <IconButton size="small" onClick={() => setCartCollapsed(true)} sx={{ flexShrink: 0 }}>
-              <ChevronRightIcon fontSize="small" />
+          <Tooltip title={isMobile ? 'Close cart' : 'Collapse cart'}>
+            <IconButton
+              size="small"
+              onClick={() => (isMobile ? setMobileCartOpen(false) : setCartCollapsed(true))}
+              sx={{ flexShrink: 0 }}
+            >
+              {isMobile ? <CloseIcon fontSize="small" /> : <ChevronRightIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
         </Box>
@@ -1417,7 +1495,10 @@ export function POSPage() {
           variant="contained"
           size="large"
           disabled={items.length === 0 || isClockInBlocked}
-          onClick={openPaymentModal}
+          onClick={() => {
+            if (isMobile) setMobileCartOpen(false);
+            openPaymentModal();
+          }}
           sx={{ py: 1.5, fontSize: '1rem', fontWeight: 700 }}
         >
           {isClockInBlocked
@@ -1426,8 +1507,56 @@ export function POSPage() {
         </Button>
         </Box>
           </Box>
-        )}
-      </Paper>
+        );
+
+        if (isMobile) {
+          return (
+            <Drawer
+              anchor="right"
+              open={mobileCartOpen}
+              onClose={() => setMobileCartOpen(false)}
+              slotProps={{
+                paper: {
+                  sx: {
+                    width: '100vw',
+                    maxWidth: 420,
+                    p: 2,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    overflow: 'hidden',
+                  },
+                },
+              }}
+            >
+              {cartInner}
+            </Drawer>
+          );
+        }
+
+        return (
+          <Paper
+            elevation={2}
+            sx={(theme) => ({
+              width: cartCollapsed ? DRAWER_COLLAPSED : CART_EXPANDED_WIDTH,
+              flexShrink: 0,
+              minWidth: 0,
+              boxSizing: 'border-box',
+              display: 'flex',
+              flexDirection: 'column',
+              p: cartCollapsed ? 0.5 : { xs: 1.5, sm: 2 },
+              borderRadius: '12px 0 0 12px',
+              borderRight: 0,
+              alignSelf: 'stretch',
+              minHeight: 0,
+              maxHeight: '100%',
+              overflow: 'hidden',
+              transition: theme.transitions.create('width'),
+            })}
+          >
+            {cartInner}
+          </Paper>
+        );
+      })()}
 
       {/* ── Payment modal (transitions to receipt on success) ─────────────── */}
       <PaymentModal

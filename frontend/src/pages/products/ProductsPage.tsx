@@ -388,7 +388,7 @@ export function ProductsPage() {
         subtitle={`${pagedData?.total ?? (infiniteData?.pages[0]?.total ?? 0)} products in catalog`}
         action={
           canManage ? (
-            <Box sx={{ display: 'flex', gap: 1 }}>
+            <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap' }}>
               <Tooltip title="Same columns as Bulk Add Import — edit offline, then Import on Bulk Add">
                 <span>
                   <Button
@@ -416,7 +416,7 @@ export function ProductsPage() {
       {/* ── Toolbar ── */}
       <Box sx={{ display: 'flex', gap: 1.5, mb: 3, flexWrap: 'wrap', alignItems: 'center' }}>
         {/* Search */}
-        <Box sx={{ flex: 1, minWidth: 200 }}>
+        <Box sx={{ flex: { xs: '1 1 100%', md: '1 1 200px' }, minWidth: 0 }}>
           <SearchBar
             value={search}
             onChange={(v) => setFilter('search', v)}
@@ -425,7 +425,7 @@ export function ProductsPage() {
         </Box>
 
         {/* Category */}
-        <FormControl size="small" sx={{ minWidth: 150 }}>
+        <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 6px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
           <InputLabel>Category</InputLabel>
           <Select
             label="Category"
@@ -440,7 +440,7 @@ export function ProductsPage() {
         </FormControl>
 
         {/* Supplier */}
-        <FormControl size="small" sx={{ minWidth: 150 }}>
+        <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 6px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
           <InputLabel>Supplier</InputLabel>
           <Select
             label="Supplier"
@@ -455,7 +455,7 @@ export function ProductsPage() {
         </FormControl>
 
         {/* Product status */}
-        <FormControl size="small" sx={{ minWidth: 150 }}>
+        <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 6px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
           <InputLabel>Status</InputLabel>
           <Select
             label="Status"
@@ -475,6 +475,7 @@ export function ProductsPage() {
           exclusive
           size="small"
           onChange={(_, v: StockFilter) => setFilter('stockFilter', v ?? '')}
+          sx={{ flexWrap: 'wrap', maxWidth: '100%' }}
         >
           <ToggleButton value="">All</ToggleButton>
           <ToggleButton value="in">In Stock</ToggleButton>
