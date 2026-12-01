@@ -646,12 +646,12 @@ export function SalesPage() {
         sx={{
           mb: 2,
           display: "flex",
-          gap: 2,
+          gap: { xs: 1.5, sm: 2 },
           flexWrap: "wrap",
           alignItems: "center",
         }}
       >
-        <Box sx={{ flex: 1, minWidth: 200 }}>
+        <Box sx={{ flex: { xs: "1 1 100%", md: "1 1 200px" }, minWidth: 0 }}>
           <SearchBar
             value={search}
 
@@ -676,7 +676,7 @@ export function SalesPage() {
             setFilter("paymentMethod", e.target.value as PaymentMethod | "");
           }}
 
-          sx={{ minWidth: 140 }}
+          sx={{ flex: { xs: "1 1 calc(50% - 6px)", sm: "0 0 auto" }, minWidth: { xs: 0, sm: 140 } }}
         >
           <MenuItem value="">All</MenuItem>
 
@@ -700,7 +700,7 @@ export function SalesPage() {
             setFilter("status", e.target.value as "all" | "completed" | "voided");
           }}
 
-          sx={{ minWidth: 140 }}
+          sx={{ flex: { xs: "1 1 calc(50% - 6px)", sm: "0 0 auto" }, minWidth: { xs: 0, sm: 140 } }}
         >
           <MenuItem value="all">All</MenuItem>
 

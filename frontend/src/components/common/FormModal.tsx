@@ -39,11 +39,11 @@ export function FormModal({
           <CloseIcon />
         </IconButton>
       </DialogTitle>
-      <DialogContent dividers>
+      <DialogContent dividers sx={{ px: { xs: 2, sm: 3 } }}>
         <Box sx={{ pt: 1 }}>{children}</Box>
       </DialogContent>
       {onSubmit && (
-        <DialogActions sx={{ px: 3, py: 2 }}>
+        <DialogActions sx={{ px: { xs: 2, sm: 3 }, py: { xs: 1.5, sm: 2 }, flexWrap: 'wrap', gap: 1 }}>
           <Button onClick={onClose} disabled={loading}>
             Cancel
           </Button>

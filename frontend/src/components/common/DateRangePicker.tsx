@@ -42,8 +42,16 @@ export function DateRangePicker({ startDate, endDate, onChange }: DateRangePicke
   )?.label;
 
   return (
-    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-      <ButtonGroup size="small" variant="outlined" sx={{ flexShrink: 0 }}>
+    <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center', maxWidth: '100%' }}>
+      <ButtonGroup
+        size="small"
+        variant="outlined"
+        sx={{
+          flexWrap: 'wrap',
+          maxWidth: '100%',
+          '& .MuiButton-root': { px: { xs: 1, sm: 1.5 }, minWidth: 0 },
+        }}
+      >
         {PRESETS.map((p) => (
           <Button
             key={p.label}
@@ -60,21 +68,29 @@ export function DateRangePicker({ startDate, endDate, onChange }: DateRangePicke
         ))}
       </ButtonGroup>
 
-      <NepaliAwareDatePicker
-        label="Start Date"
-        value={startDate}
-        onChange={(d) => onChange({ startDate: d, endDate })}
-        size="small"
-        showDualHint={false}
-      />
-      <NepaliAwareDatePicker
-        label="End Date"
-        value={endDate}
-        onChange={(d) => onChange({ startDate, endDate: d })}
-        minDate={startDate}
-        size="small"
-        showDualHint={false}
-      />
+      <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', flex: { xs: '1 1 100%', sm: '0 0 auto' } }}>
+        <Box sx={{ flex: { xs: '1 1 135px', sm: '0 0 auto' }, minWidth: 0 }}>
+          <NepaliAwareDatePicker
+            label="Start Date"
+            value={startDate}
+            onChange={(d) => onChange({ startDate: d, endDate })}
+            size="small"
+            showDualHint={false}
+            fullWidth
+          />
+        </Box>
+        <Box sx={{ flex: { xs: '1 1 135px', sm: '0 0 auto' }, minWidth: 0 }}>
+          <NepaliAwareDatePicker
+            label="End Date"
+            value={endDate}
+            onChange={(d) => onChange({ startDate, endDate: d })}
+            minDate={startDate}
+            size="small"
+            showDualHint={false}
+            fullWidth
+          />
+        </Box>
+      </Box>
     </Box>
   );
 }

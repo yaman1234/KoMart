@@ -79,23 +79,24 @@ export function CatalogLayout() {
         elevation={0}
         sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper' }}
       >
-        <Toolbar sx={{ gap: 1 }}>
+        <Toolbar sx={{ gap: { xs: 0.5, sm: 1 }, px: { xs: 1.5, sm: 2 }, minHeight: { xs: 56, sm: 64 } }}>
           <Box
             component="img"
             src="/koMart_logo.png"
             alt="KoMart Logo"
-            sx={{ height: 36, width: 'auto', cursor: 'pointer' }}
+            sx={{ height: { xs: 30, sm: 36 }, width: 'auto', cursor: 'pointer', flexShrink: 0 }}
             onClick={() => navigate('/')}
           />
           <Typography
             variant="h6"
-            sx={{ fontWeight: 800, cursor: 'pointer', color: 'primary.main' }}
+            noWrap
+            sx={{ fontWeight: 800, cursor: 'pointer', color: 'primary.main', fontSize: { xs: '1.05rem', sm: '1.25rem' } }}
             onClick={() => navigate('/')}
           >
             {APP_NAME}
           </Typography>
 
-          <Box sx={{ flex: 1 }} />
+          <Box sx={{ flex: 1, minWidth: 0 }} />
 
           <AuthButton />
 

@@ -112,7 +112,14 @@ export function TopBarChecklistWidget() {
       <Tooltip title="Today's Operational Checklist">
         <Chip
           icon={<AssignmentTurnedInIcon sx={{ fontSize: '1rem !important' }} />}
-          label={`${completedItems}/${totalItems} Tasks`}
+          label={
+            <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.4 }}>
+              <span>{`${completedItems}/${totalItems}`}</span>
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                Tasks
+              </Box>
+            </Box>
+          }
           onClick={() => setDrawerOpen(true)}
           color={isAllComplete ? 'success' : pendingMandatory > 0 ? 'warning' : 'default'}
           variant={isAllComplete ? 'filled' : 'outlined'}
@@ -122,7 +129,7 @@ export function TopBarChecklistWidget() {
             fontWeight: 600,
             cursor: 'pointer',
             height: 32,
-            px: 0.5,
+            px: { xs: 0.25, sm: 0.5 },
           }}
         />
       </Tooltip>

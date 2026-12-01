@@ -72,7 +72,7 @@ export function DataTable<T>({
 
   return (
     <Paper variant="outlined" sx={{ width: '100%', overflow: 'hidden', border: 1, borderColor: 'divider', borderRadius: 1 }}>
-      <TableContainer sx={{ maxHeight: 600, borderTop: 1, borderColor: 'divider' }}>
+      <TableContainer sx={{ maxHeight: 600, borderTop: 1, borderColor: 'divider', overflowX: 'auto', WebkitOverflowScrolling: 'touch' }}>
         <Table stickyHeader size="small" sx={{ borderCollapse: 'separate', borderSpacing: 0 }}>
           <TableHead>
             <TableRow>
@@ -152,6 +152,18 @@ export function DataTable<T>({
             onPageChange?.(0);
           }}
           rowsPerPageOptions={[10, 25, 50]}
+          sx={{
+            '& .MuiTablePagination-toolbar': {
+              flexWrap: 'wrap',
+              justifyContent: { xs: 'center', sm: 'flex-end' },
+              px: { xs: 1, sm: 2 },
+              gap: 0.5,
+              minHeight: { xs: 48, sm: 52 },
+            },
+            '& .MuiTablePagination-spacer': {
+              display: { xs: 'none', sm: 'block' },
+            },
+          }}
         />
       )}
     </Paper>

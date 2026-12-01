@@ -637,13 +637,13 @@ export function PurchaseOrdersPage() {
       <Box
         sx={{
           display: "flex",
-          gap: 2,
+          gap: { xs: 1.5, sm: 2 },
           mb: 2,
           flexWrap: "wrap",
           alignItems: "center",
         }}
       >
-        <Box sx={{ flex: 1, minWidth: 220 }}>
+        <Box sx={{ flex: { xs: "1 1 100%", md: "1 1 220px" }, minWidth: 0 }}>
           <SearchBar
             value={search}
 
@@ -668,7 +668,7 @@ export function PurchaseOrdersPage() {
             setFilter("status", e.target.value as PurchaseOrderStatus | "");
           }}
 
-          sx={{ minWidth: 180 }}
+          sx={{ flex: { xs: "1 1 calc(50% - 6px)", sm: "0 0 auto" }, minWidth: { xs: 0, sm: 170 } }}
         >
           <MenuItem value="">All statuses</MenuItem>
 
@@ -692,7 +692,7 @@ export function PurchaseOrdersPage() {
             setFilter("paymentStatus", e.target.value as PurchaseOrderPaymentStatus | "");
           }}
 
-          sx={{ minWidth: 160 }}
+          sx={{ flex: { xs: "1 1 calc(50% - 6px)", sm: "0 0 auto" }, minWidth: { xs: 0, sm: 160 } }}
         >
           <MenuItem value="">All payments</MenuItem>
 
@@ -703,7 +703,7 @@ export function PurchaseOrdersPage() {
           ))}
         </TextField>
 
-        <Box sx={{ width: 165 }}>
+        <Box sx={{ width: { xs: "calc(50% - 6px)", sm: 165 }, minWidth: 0 }}>
           <NepaliAwareDatePicker
             label="From"
             value={startDate}
@@ -713,7 +713,7 @@ export function PurchaseOrdersPage() {
           />
         </Box>
 
-        <Box sx={{ width: 165 }}>
+        <Box sx={{ width: { xs: "calc(50% - 6px)", sm: 165 }, minWidth: 0 }}>
           <NepaliAwareDatePicker
             label="To"
             value={endDate}

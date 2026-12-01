@@ -199,7 +199,7 @@ export function SaleEditDialog({
       <DialogContent>
         {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
-        <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}>
+        <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ mb: 1, borderBottom: 1, borderColor: 'divider' }}>
           <Tab label="General" />
           <Tab label="Line Items" />
           <Tab label="Financials" />
