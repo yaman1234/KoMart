@@ -40,9 +40,12 @@ async def get_returnable_lines(
 @router.get("/available-by-supplier", response_model=list[ReturnableLineResponse])
 async def get_returnable_lines_by_supplier(
     supplier_id: str = Query(..., min_length=1),
+    include_all: bool = Query(False),
     _: User = Depends(get_current_user),
 ):
-    return await list_returnable_lines_for_supplier(supplier_id.strip())
+    return await list_returnable_lines_for_supplier(
+        supplier_id.strip(), include_all=include_all,
+    )
 
 
 @router.get("/summary", response_model=PurchaseReturnSummaryResponse)

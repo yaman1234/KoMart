@@ -288,3 +288,83 @@ async def test_supplier_summary_return_kpis_do_not_change_payables(
             stored = await PurchaseReturn.get(doc.id)
             if stored:
                 await stored.delete()
+
+
+@pytest.mark.asyncio
+async def test_supplier_return_include_all_allows_unlinked_stock(
+    client: AsyncClient, manager_user: User
+):
+    token = await _login(client, manager_user.email)
+    supplier = Supplier(
+        name=f"IncludeAll Sup {uuid.uuid4().hex[:6]}",
+        country="Nepal",
+        contact_person="Tester",
+        phone="9800000000",
+        address="Pokhara",
+    )
+    await supplier.insert()
+    supplier_id = str(supplier.id)
+
+    unlinked_product = await _product("Unlinked Return Item")
+    unlinked_batch = InventoryBatch(
+        product_id=str(unlinked_product.id),
+        batch_number=f"UNL-{uuid.uuid4().hex[:6]}",
+        quantity=6,
+        unit_cost=15,
+    )
+    await unlinked_batch.insert()
+
+    created_return_id: str | None = None
+    try:
+        res_default = await client.get(
+            "/api/v1/purchase-returns/available-by-supplier",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"supplier_id": supplier_id},
+        )
+        assert res_default.status_code == 200, res_default.text
+        assert all(
+            line["product_id"] != str(unlinked_product.id)
+            for line in res_default.json()
+        )
+
+        res_all = await client.get(
+            "/api/v1/purchase-returns/available-by-supplier",
+            headers={"Authorization": f"Bearer {token}"},
+            params={"supplier_id": supplier_id, "include_all": "true"},
+        )
+        assert res_all.status_code == 200, res_all.text
+        matched = [
+            line for line in res_all.json() if line["product_id"] == str(unlinked_product.id)
+        ]
+        assert len(matched) == 1
+        assert matched[0]["available_qty"] == 6
+        assert matched[0]["is_supplier_linked"] is False
+
+        create_res = await client.post(
+            "/api/v1/purchase-returns",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "return_mode": "supplier",
+                "supplier_id": supplier_id,
+                "include_all": True,
+                "settlement_type": "stock_only",
+                "reason": "expired",
+                "items": [{"product_id": str(unlinked_product.id), "return_qty": 2}],
+            },
+        )
+        assert create_res.status_code == 201, create_res.text
+        created_return_id = create_res.json()["id"]
+
+        refreshed_batch = await InventoryBatch.get(unlinked_batch.id)
+        assert refreshed_batch is not None
+        assert refreshed_batch.quantity == 4
+    finally:
+        if created_return_id:
+            ret_doc = await PurchaseReturn.get(created_return_id)
+            if ret_doc:
+                await ret_doc.delete()
+        stored_batch = await InventoryBatch.get(unlinked_batch.id)
+        if stored_batch:
+            await stored_batch.delete()
+        await unlinked_product.delete()
+        await supplier.delete()

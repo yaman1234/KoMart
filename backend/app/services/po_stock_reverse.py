@@ -100,20 +100,12 @@ async def list_supplier_returnable_batches(supplier_id: str) -> list[InventoryBa
     ).to_list()
 
 
-async def aggregate_supplier_returnable_by_product(supplier_id: str) -> dict[str, dict]:
+async def _aggregate_batches_by_product(match_filter: dict) -> dict[str, dict]:
     """qty / cost aggregates per product without loading full batch docs into Beanie."""
-    po_ids = await _returnable_po_ids_for_supplier(supplier_id)
-    if not po_ids:
-        return {}
     col = InventoryBatch.get_motor_collection()
     rows = await col.aggregate(
         [
-            {
-                "$match": {
-                    "purchase_order_id": {"$in": po_ids},
-                    "quantity": {"$gt": 0},
-                }
-            },
+            {"$match": match_filter},
             {
                 "$group": {
                     "_id": "$product_id",
@@ -151,6 +143,21 @@ async def aggregate_supplier_returnable_by_product(supplier_id: str) -> dict[str
             "cost_qty": int(r.get("cost_qty") or 0),
         }
     return out
+
+
+async def aggregate_supplier_returnable_by_product(supplier_id: str) -> dict[str, dict]:
+    """qty / cost aggregates per product for a supplier's committed POs."""
+    po_ids = await _returnable_po_ids_for_supplier(supplier_id)
+    if not po_ids:
+        return {}
+    return await _aggregate_batches_by_product(
+        {"purchase_order_id": {"$in": po_ids}, "quantity": {"$gt": 0}}
+    )
+
+
+async def aggregate_all_returnable_by_product() -> dict[str, dict]:
+    """qty / cost aggregates per product across all positive inventory batches."""
+    return await _aggregate_batches_by_product({"quantity": {"$gt": 0}})
 
 
 async def _deduct_from_batches(
@@ -264,22 +271,35 @@ async def reverse_supplier_batches(
     created_by: str,
     reference_id: str,
     reason: str = "Supplier return — reverse stock",
+    allow_unlinked: bool = False,
 ) -> list[BatchDeduction]:
     product = await Product.get(product_id)
     if not product:
         raise _missing_catalog_product(product_name, product_id)
 
     po_ids = await _returnable_po_ids_for_supplier(supplier_id)
-    if not po_ids:
+    if not po_ids and not allow_unlinked:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             detail=f"No purchase-order stock found for this supplier to return {product_name}",
         )
-    batches = await InventoryBatch.find(
-        InventoryBatch.product_id == product_id,
-        {"purchase_order_id": {"$in": po_ids}},
-        InventoryBatch.quantity > 0,
-    ).to_list()
+    batches = (
+        await InventoryBatch.find(
+            InventoryBatch.product_id == product_id,
+            {"purchase_order_id": {"$in": po_ids}},
+            InventoryBatch.quantity > 0,
+        ).to_list()
+        if po_ids
+        else []
+    )
+    if allow_unlinked and sum(b.quantity for b in batches) < base_qty:
+        seen_ids = {b.id for b in batches}
+        extra_batches = await InventoryBatch.find(
+            InventoryBatch.product_id == product_id,
+            InventoryBatch.quantity > 0,
+        ).to_list()
+        batches.extend(b for b in extra_batches if b.id not in seen_ids)
+
     stock_before = await get_current_stock(product_id)
     deductions = await _deduct_from_batches(
         batches, base_qty, product_id=product_id, product_name=product_name,

@@ -24,6 +24,7 @@ class PurchaseReturnCreate(BaseModel):
     return_date: Optional[str] = None
     settlement_type: ReturnSettlementType = ReturnSettlementType.refund
     reason: ReturnReason = ReturnReason.other
+    include_all: bool = False
 
 
 class PurchaseReturnClose(BaseModel):
@@ -93,6 +94,7 @@ class ReturnableLineResponse(BaseModel):
     received_quantity: int = 0
     units_per_buy_uom: int = 1
     sku: str = ""
+    is_supplier_linked: bool = True
 
 
 class PurchaseReturnListResponse(BaseModel):
