@@ -25,6 +25,26 @@ export function useProduct(id: string) {
   });
 }
 
+export function useProductLabels(ids: string[]) {
+  const sortedIds = [...new Set(ids.filter(Boolean))].sort();
+  return useQuery({
+    queryKey: [...QUERY_KEYS.products, 'labels', sortedIds],
+    queryFn: () => productService.getLabels(sortedIds),
+    enabled: sortedIds.length > 0,
+    staleTime: STALE_TIME.standard,
+  });
+}
+
+export function useLastPurchaseUnitCosts(ids: string[]) {
+  const sortedIds = [...new Set(ids.filter(Boolean))].sort();
+  return useQuery({
+    queryKey: [...QUERY_KEYS.products, 'last-purchase-unit-costs', sortedIds],
+    queryFn: () => productService.getLastPurchaseUnitCosts(sortedIds),
+    enabled: sortedIds.length > 0,
+    staleTime: STALE_TIME.standard,
+  });
+}
+
 export function useCreateProduct() {
   const queryClient = useQueryClient();
   return useMutation({

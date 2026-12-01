@@ -3,10 +3,10 @@ import { QUERY_KEYS, STALE_TIME } from '@/constants';
 import { categoryService } from '@/services';
 import type { Category } from '@/types';
 
-export function useCategories(includeInactive = false) {
+export function useCategories(includeInactive = false, usePublic = false) {
   return useQuery({
     queryKey: [...QUERY_KEYS.categories, includeInactive],
-    queryFn: () => categoryService.getAll(includeInactive),
+    queryFn: () => categoryService.getAll(includeInactive, usePublic),
     staleTime: STALE_TIME.static,
   });
 }
@@ -43,7 +43,7 @@ export function useDeleteCategory() {
   });
 }
 
-export function useCategoryNames(includeInactive = false): string[] {
-  const { data } = useCategories(includeInactive);
+export function useCategoryNames(includeInactive = false, usePublic = false): string[] {
+  const { data } = useCategories(includeInactive, usePublic);
   return (Array.isArray(data) ? data : []).filter((c: Category) => c.isActive).map((c: Category) => c.name);
 }

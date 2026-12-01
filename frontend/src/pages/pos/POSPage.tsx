@@ -681,7 +681,7 @@ export function POSPage() {
     pageSize: POS_PRODUCTS_PAGE_SIZE,
   });
   const { data: paymentCustomer } = useCustomer(customerId ?? '');
-  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
+  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE, lean: true });
   const suppliers = suppliersData?.data ?? [];
 
   const products = infiniteProductsData?.pages.flatMap((p) => p.data) ?? [];

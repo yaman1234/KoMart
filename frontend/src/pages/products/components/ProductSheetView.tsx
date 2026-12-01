@@ -629,7 +629,7 @@ export function ProductSheetView({
   const [serverErrors, setServerErrors] = useState<Record<string, string>>({});
 
   const bulkMutation = useBulkUpdateProducts();
-  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
+  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE, lean: true });
   const dbCategories = useCategoryNames();
   const categoryOptions = useMemo(() => dbCategories, [dbCategories]);
   const uomOptions = useUomOptions();

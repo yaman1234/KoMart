@@ -31,6 +31,10 @@ vi.mock('@/hooks/useProductCatalog', () => ({
   useProductCatalog: vi.fn(() => ({ products: [], index: { byId: new Map(), bySku: new Map() }, isLoading: false })),
 }));
 
+vi.mock('@/hooks/useProducts', () => ({
+  useLastPurchaseUnitCosts: vi.fn(() => ({ data: {} })),
+}));
+
 vi.mock('@/hooks/useSettings', () => ({
   useStoreSettings: vi.fn(() => ({ data: { taxRate: 13, currency: 'NPR', dateFormat: 'YYYY-MM-DD' } })),
 }));

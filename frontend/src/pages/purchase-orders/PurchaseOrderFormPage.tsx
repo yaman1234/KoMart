@@ -143,7 +143,7 @@ export function PurchaseOrderFormPage() {
     const next = String(Number(digits) + 1).padStart(digits.length, '0');
     return `${prefix}${next}`;
   })();
-  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
+  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE, lean: true });
   const { index: catalogIndex, products: catalogProducts, isLoading: catalogLoading } = useProductCatalog();
   const { data: assignableUsers = [] } = useAssignableUsers();
   const { data: storeSettings } = useStoreSettings();

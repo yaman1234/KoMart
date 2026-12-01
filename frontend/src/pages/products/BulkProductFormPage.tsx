@@ -430,19 +430,15 @@ const BulkAddRowView = memo(function BulkAddRowView({
 });
 
 async function loadExistingProductKeys(): Promise<BulkAddExistingLookup> {
+  const res = await productService.getExistingKeys();
   const names = new Set<string>();
   const skus = new Set<string>();
-  let page = 1;
-  let totalPages = 1;
-  do {
-    const res = await productService.getAll({ page, pageSize: 100 });
-    for (const p of res.data) {
-      if (p.name?.trim()) names.add(p.name.trim().toLowerCase());
-      if (p.sku?.trim()) skus.add(p.sku.trim().toLowerCase());
-    }
-    totalPages = res.totalPages || 1;
-    page += 1;
-  } while (page <= totalPages && page <= 40);
+  for (const name of res.names) {
+    if (name?.trim()) names.add(name.trim().toLowerCase());
+  }
+  for (const sku of res.skus) {
+    if (sku?.trim()) skus.add(sku.trim().toLowerCase());
+  }
   return { names, skus };
 }
 
@@ -464,7 +460,7 @@ export function BulkProductFormPage() {
   const [importing, setImporting] = useState(false);
 
   const createMutation = useBulkCreateProducts();
-  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
+  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE, lean: true });
   const suppliers = suppliersData?.data ?? EMPTY_SUPPLIERS;
   const uomOptions = useUomOptions();
   const primaryUom = defaultPrimaryUom(uomOptions);

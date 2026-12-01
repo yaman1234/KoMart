@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
@@ -141,8 +142,10 @@ async def inventory_stats(response: Response, _: User = Depends(get_current_user
         response.headers["X-Cache"] = "HIT"
         return InventoryStatsResponse(**cached)
 
-    stats = await aggregate_product_inventory_stats()
-    expiring_ids = await expiring_product_ids()
+    stats, expiring_ids = await asyncio.gather(
+        aggregate_product_inventory_stats(),
+        expiring_product_ids(),
+    )
 
     result = InventoryStatsResponse(
         total_skus=int(stats["total_products"]),
@@ -201,20 +204,23 @@ async def list_inventory(
         ]
         total = len(products)
         products = products[(page - 1) * page_size: page * page_size]
+        product_ids = [str(product.id) for product in products]
+        batches_by_product = await get_batches_for_products(product_ids)
     else:
         col = Product.get_motor_collection()
-        total = await col.count_documents(match)
-        products = (
-            await Product.find(match)
+        total, products = await asyncio.gather(
+            col.count_documents(match),
+            Product.find(match)
             .sort("name")
             .skip((page - 1) * page_size)
             .limit(page_size)
-            .to_list()
+            .to_list(),
         )
-
-    product_ids = [str(product.id) for product in products]
-    batches_by_product = await get_batches_for_products(product_ids)
-    stock_map = await get_current_stock_batch(product_ids)
+        product_ids = [str(product.id) for product in products]
+        batches_by_product, stock_map = await asyncio.gather(
+            get_batches_for_products(product_ids),
+            get_current_stock_batch(product_ids),
+        )
 
     total_stock_value = 0.0
     for pid in product_ids:

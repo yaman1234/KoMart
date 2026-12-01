@@ -25,11 +25,12 @@ async function fetchAllProductsForCatalog(): Promise<Product[]> {
   return all;
 }
 
-export function useProductCatalog() {
+export function useProductCatalog(options?: { enabled?: boolean }) {
   const query = useQuery({
     queryKey: [...QUERY_KEYS.products, 'catalog', CATALOG_PAGE_SIZE, 'no-images'],
     queryFn: fetchAllProductsForCatalog,
     staleTime: STALE_TIME.static,
+    enabled: options?.enabled ?? true,
   });
 
   const index = useMemo(

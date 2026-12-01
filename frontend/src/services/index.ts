@@ -568,6 +568,41 @@ export const productService = {
 
   },
 
+  getLastPurchaseUnitCosts: async (ids: string[]): Promise<Record<string, {
+    productId: string;
+    unitCost: number | null;
+    purchasedAt: string | null;
+    orderNumber?: string | null;
+    unitsPerBuyUom?: number | null;
+    orderUom?: string | null;
+  }>> => {
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return {};
+    if (useMock()) {
+      return Object.fromEntries(
+        unique.map((id) => [id, { productId: id, unitCost: null, purchasedAt: null, orderNumber: null }]),
+      );
+    }
+    const { data } = await apiClient.get('/products/last-purchase-unit-costs', {
+      params: { ids: unique.join(',') },
+    });
+    return data;
+  },
+
+  getExistingKeys: async (): Promise<{ names: string[]; skus: string[] }> => {
+    const { data } = await apiClient.get('/products/existing-keys');
+    return data;
+  },
+
+  getLabels: async (ids: string[]): Promise<Array<{ id: string; name: string; sku: string }>> => {
+    const unique = [...new Set(ids.filter(Boolean))];
+    if (unique.length === 0) return [];
+    const { data } = await apiClient.get('/products/labels', {
+      params: { ids: unique.join(',') },
+    });
+    return data;
+  },
+
   create: async (payload: Omit<Product, 'id' | 'createdAt' | 'updatedAt'>): Promise<Product> => {
 
     if (useMock()) return mockApi.createProduct(payload);
@@ -1884,16 +1919,12 @@ export const cashCustodyService = {
 
 export const categoryService = {
 
-  getAll: async (includeInactive = false): Promise<Category[]> => {
-
-    const { data } = await apiClient.get('/categories', {
-
+  getAll: async (includeInactive = false, usePublic = false): Promise<Category[]> => {
+    const client = usePublic && !includeInactive ? publicClient : apiClient;
+    const { data } = await client.get('/categories', {
       params: includeInactive ? { include_inactive: true } : undefined,
-
     });
-
     return data as Category[];
-
   },
 
   create: async (payload: { name: string; description?: string; code: string }): Promise<Category> => {

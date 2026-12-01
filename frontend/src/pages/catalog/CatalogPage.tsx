@@ -166,7 +166,7 @@ const CatalogCard = memo(function CatalogCard({ product, discountLabel, onClick 
 
 export function CatalogPage() {
   const navigate = useNavigate();
-  const categoryOptions = useCategoryNames();
+  const categoryOptions = useCategoryNames(false, true);
 
   const { filters, setFilter } = useListState({
     routePrefix: '/',

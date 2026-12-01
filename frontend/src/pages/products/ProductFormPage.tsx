@@ -193,7 +193,7 @@ export function ProductFormPage({
 
   const { data: product, isLoading: productLoading } = useProduct(id ?? '');
   const { data: storeSettings } = useStoreSettings();
-  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
+  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE, lean: true });
   const createMutation = useCreateProduct();
   const updateMutation = useUpdateProduct();
 

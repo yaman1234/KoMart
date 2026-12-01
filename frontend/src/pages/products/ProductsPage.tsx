@@ -225,7 +225,7 @@ export function ProductsPage() {
   // sentinel ref for infinite scroll
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
-  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE });
+  const { data: suppliersData } = useSuppliers({ pageSize: DROPDOWN_PAGE_SIZE, lean: true });
   const { data: discountRules = [] } = useDiscountRules(true);
   const suppliers = suppliersData?.data ?? [];
 
