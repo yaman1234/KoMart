@@ -190,14 +190,14 @@ const ProductCard = memo(function ProductCard({ product, qtyInCart, discountLabe
         bgcolor: 'background.paper',
       }}
     >
-      <CardActionArea
-        onClick={handleAdd}
-        disabled={cardDisabled}
-        sx={{
-          flexShrink: 0,
-          '&:hover .pos-product-image': cardDisabled ? {} : { opacity: 0.88 },
-        }}
-      >
+      <Box sx={{ position: 'relative', flexShrink: 0 }}>
+        <CardActionArea
+          onClick={handleAdd}
+          disabled={cardDisabled}
+          sx={{
+            '&:hover .pos-product-image': cardDisabled ? {} : { opacity: 0.88 },
+          }}
+        >
         {/* Image section with qty overlay — only tap target for add-to-cart */}
         <Box
           className="pos-product-image"
@@ -302,15 +302,14 @@ const ProductCard = memo(function ProductCard({ product, qtyInCart, discountLabe
               position: 'absolute',
               bottom: 6,
               left: 6,
-              right: 6,
+              right: 40,
               zIndex: 1,
               display: 'flex',
               alignItems: 'flex-end',
-              justifyContent: 'space-between',
               gap: 0.5,
             }}
           >
-            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.4, minWidth: 0, flex: '1 1 auto', pr: 0.5 }}>
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.4, minWidth: 0, flex: '1 1 auto' }}>
               {visibleTags.map((tag) => (
                 <Chip key={tag} label={tag} size="small" sx={POS_IMAGE_CHIP_SX} />
               ))}
@@ -318,30 +317,34 @@ const ProductCard = memo(function ProductCard({ product, qtyInCart, discountLabe
                 <Chip label={`+${hiddenTagCount}`} size="small" sx={POS_IMAGE_CHIP_SX} />
               )}
             </Box>
-            <IconButton
-              size="small"
-              aria-label="View product details"
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                onViewDetails(product);
-              }}
-              sx={{
-                width: 28,
-                height: 28,
-                flexShrink: 0,
-                bgcolor: 'rgba(0,0,0,0.62)',
-                color: 'common.white',
-                border: '1px solid rgba(255,255,255,0.2)',
-                backdropFilter: 'blur(4px)',
-                '&:hover': { bgcolor: 'rgba(0,0,0,0.78)' },
-              }}
-            >
-              <VisibilityIcon sx={{ fontSize: 16 }} />
-            </IconButton>
           </Box>
         </Box>
-      </CardActionArea>
+        </CardActionArea>
+        <IconButton
+          size="small"
+          aria-label="View product details"
+          onClick={(e) => {
+            e.stopPropagation();
+            e.preventDefault();
+            onViewDetails(product);
+          }}
+          sx={{
+            position: 'absolute',
+            bottom: 6,
+            right: 6,
+            zIndex: 2,
+            width: 28,
+            height: 28,
+            bgcolor: 'rgba(0,0,0,0.62)',
+            color: 'common.white',
+            border: '1px solid rgba(255,255,255,0.2)',
+            backdropFilter: 'blur(4px)',
+            '&:hover': { bgcolor: 'rgba(0,0,0,0.78)' },
+          }}
+        >
+          <VisibilityIcon sx={{ fontSize: 16 }} />
+        </IconButton>
+      </Box>
 
       {/* Info section — not clickable for add-to-cart */}
       <CardContent
