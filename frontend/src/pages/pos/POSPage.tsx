@@ -34,8 +34,10 @@ import {
   Chip,
   CircularProgress,
   Drawer,
+  Collapse,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import FilterListIcon from '@mui/icons-material/FilterList';
 import SearchIcon from '@mui/icons-material/Search';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import AddIcon from '@mui/icons-material/Add';
@@ -612,6 +614,7 @@ export function POSPage() {
   };
   const setSearch = (v: string) => setFilter('search', v);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [receipt, setReceipt] = useState<Transaction | null>(null);
   const [processing, setProcessing] = useState(false);
@@ -968,7 +971,7 @@ export function POSPage() {
           overflow: 'hidden',
         }}
       >
-        <Paper sx={{ p: { xs: 1.25, sm: 2 }, mb: { xs: 1.25, sm: 2 } }}>
+        <Paper sx={{ p: { xs: 1, sm: 2 }, mb: { xs: 1, sm: 2 } }}>
           {attendanceActive && attendanceToday && !attendanceToday.hasClockedIn && (
             <Alert
               severity={storeSettings?.attendanceConfig?.requireClockInForPos ? 'error' : 'warning'}
@@ -987,60 +990,97 @@ export function POSPage() {
                       showApiError(err, 'Failed to clock in');
                     }
                   }}
-                  sx={{ bgcolor: 'rgba(255,255,255,0.15)', fontWeight: 600 }}
+                  sx={{ bgcolor: 'rgba(255,255,255,0.15)', fontWeight: 600, whiteSpace: 'nowrap', px: { xs: 1, sm: 1.5 } }}
                 >
-                  Clock In Now
+                  {isMobile ? 'Clock In' : 'Clock In Now'}
                 </Button>
               }
-              sx={{ mb: 1.5, borderRadius: 1.5, py: 0.5, alignItems: 'center', flexWrap: 'wrap', gap: 1 }}
+              sx={{
+                mb: { xs: 1, sm: 1.5 },
+                borderRadius: 1.5,
+                py: { xs: 0.25, sm: 0.5 },
+                px: { xs: 1.25, sm: 2 },
+                alignItems: 'center',
+                '& .MuiAlert-message': { py: { xs: 0.25, sm: 0.5 }, fontSize: { xs: '0.8rem', sm: '0.875rem' } },
+                '& .MuiAlert-action': { pt: 0, pl: 1 },
+              }}
             >
-              {storeSettings?.attendanceConfig?.requireClockInForPos
-                ? 'Clock-In Required: Store policy requires clocking in before processing POS sales.'
-                : "You are not clocked in for today's shift yet."}
+              {isMobile
+                ? (storeSettings?.attendanceConfig?.requireClockInForPos
+                    ? 'Clock-in required for POS'
+                    : 'Not clocked in yet')
+                : (storeSettings?.attendanceConfig?.requireClockInForPos
+                    ? 'Clock-In Required: Store policy requires clocking in before processing POS sales.'
+                    : "You are not clocked in for today's shift yet.")}
             </Alert>
           )}
-          <TextField
-            fullWidth
-            inputRef={searchInputRef}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
-              e.preventDefault();
-              void handleBarcodeScan();
-            }}
-            autoFocus={!isMobile && !paymentOpen}
-            placeholder="Search products or scan barcode..."
-            size="small"
-            disabled={barcodeLookupBusy}
-            slotProps={{
-              input: {
-                startAdornment: (
-                  <InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>
-                ),
-                endAdornment: (
-                  <InputAdornment position="end">
-                    {barcodeLookupBusy ? (
-                      <CircularProgress size={18} sx={{ mr: 0.5 }} />
-                    ) : (
-                      <Tooltip title="Focus for barcode scanner">
-                        <IconButton
-                          size="small"
-                          aria-label="Focus for barcode scanner"
-                          onClick={() => searchInputRef.current?.focus()}
-                        >
-                          <QrCodeScannerIcon />
-                        </IconButton>
-                      </Tooltip>
-                    )}
-                  </InputAdornment>
-                ),
-              },
-            }}
-          />
+          <Box sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
+            <TextField
+              fullWidth
+              inputRef={searchInputRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                void handleBarcodeScan();
+              }}
+              autoFocus={!isMobile && !paymentOpen}
+              placeholder="Search products or scan barcode..."
+              size="small"
+              disabled={barcodeLookupBusy}
+              slotProps={{
+                input: {
+                  startAdornment: (
+                    <InputAdornment position="start"><SearchIcon color="action" /></InputAdornment>
+                  ),
+                  endAdornment: (
+                    <InputAdornment position="end">
+                      {barcodeLookupBusy ? (
+                        <CircularProgress size={18} sx={{ mr: 0.5 }} />
+                      ) : (
+                        <Tooltip title="Focus for barcode scanner">
+                          <IconButton
+                            size="small"
+                            aria-label="Focus for barcode scanner"
+                            onClick={() => searchInputRef.current?.focus()}
+                          >
+                            <QrCodeScannerIcon />
+                          </IconButton>
+                        </Tooltip>
+                      )}
+                    </InputAdornment>
+                  ),
+                },
+              }}
+            />
+            {isMobile && (() => {
+              const activeFilterCount =
+                (categoryFilter ? 1 : 0) +
+                (supplierIdFilter ? 1 : 0) +
+                (offerOnly ? 1 : 0) +
+                (popularOnly ? 1 : 0) +
+                (trendingOnly ? 1 : 0) +
+                (priceSort ? 1 : 0);
+              return (
+                <Badge badgeContent={activeFilterCount} color="primary" overlap="circular">
+                  <Button
+                    variant={mobileFiltersOpen || activeFilterCount > 0 ? 'contained' : 'outlined'}
+                    size="small"
+                    startIcon={<FilterListIcon />}
+                    onClick={() => setMobileFiltersOpen((v) => !v)}
+                    sx={{ minWidth: 0, px: 1.25, height: 40, whiteSpace: 'nowrap', flexShrink: 0 }}
+                  >
+                    Filters
+                  </Button>
+                </Badge>
+              );
+            })()}
+          </Box>
         </Paper>
 
-        <Box sx={{ display: 'flex', gap: 1, mb: 2, flexWrap: 'wrap', alignItems: 'center' }}>
+        <Collapse in={!isMobile || mobileFiltersOpen} unmountOnExit={false}>
+        <Box sx={{ display: 'flex', gap: 1, mb: { xs: 1.25, sm: 2 }, flexWrap: 'wrap', alignItems: 'center' }}>
           <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 4px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
             <InputLabel>Category</InputLabel>
             <Select
@@ -1112,6 +1152,7 @@ export function POSPage() {
             </ToggleButton>
           </ToggleButtonGroup>
         </Box>
+        </Collapse>
 
         <Box sx={{ flex: 1, overflow: 'auto' }}>
           <Grid container spacing={1.5} columns={{ xs: 1, sm: 2, md: 3 }}>

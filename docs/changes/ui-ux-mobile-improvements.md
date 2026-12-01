@@ -23,6 +23,7 @@
   - `MainLayout.tsx`: Switched to `100dvh` with `100vh` fallback and responsive horizontal/vertical container padding.
   - `TopBar.tsx`: Added responsive toolbar spacing/height, truncated title (`noWrap`), and rendered Home as a compact `IconButton` on `xs` (`< md`) while preserving the full `Home` button on desktop.
   - `TopBarChecklistWidget.tsx`: Hid the `"Tasks"` suffix on `xs` so the chip stays compact (`X/Y`).
+  - `TopBarAttendanceWidget.tsx`: Compacted clock-in button and working/break/clocked-out chip labels on `xs` (`< sm`) so they never crowd the mobile top bar.
   - `CatalogLayout.tsx`: Responsive toolbar spacing, logo sizing, and container padding.
 - **Shared Components:**
   - `PageHeader.tsx`: Added `flexWrap: 'wrap'` to breadcrumbs, subtitle/subtitleEnd row, and constrained action container width.
@@ -42,6 +43,7 @@
 - `frontend/src/layouts/TopBar.tsx`
 - `frontend/src/layouts/CatalogLayout.tsx`
 - `frontend/src/components/checklists/TopBarChecklistWidget.tsx`
+- `frontend/src/components/attendance/TopBarAttendanceWidget.tsx`
 - `frontend/src/components/common/PageHeader.tsx`
 - `frontend/src/components/common/DateRangePicker.tsx`
 - `frontend/src/components/common/FormModal.tsx`

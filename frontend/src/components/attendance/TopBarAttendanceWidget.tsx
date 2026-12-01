@@ -118,7 +118,15 @@ export function TopBarAttendanceWidget() {
           startIcon={<AccessTimeIcon />}
           onClick={() => handleOpenAction('clock_in')}
           disabled={punchMutation.isPending}
-          sx={{ textTransform: 'none', fontWeight: 600, borderRadius: 2 }}
+          sx={{
+            textTransform: 'none',
+            fontWeight: 600,
+            borderRadius: 2,
+            px: { xs: 1, sm: 1.5 },
+            minWidth: 0,
+            whiteSpace: 'nowrap',
+            fontSize: { xs: '0.75rem', sm: '0.8125rem' },
+          }}
         >
           Clock In
         </Button>
@@ -181,7 +189,16 @@ export function TopBarAttendanceWidget() {
       <Tooltip title={`Clock In: ${inTime} · Clock Out: ${outTime}`}>
         <Chip
           icon={<CheckCircleIcon color="success" />}
-          label={`In: ${inTime} · Out: ${outTime} (${formatMins(today.record?.effectiveWorkMinutes || 0)})`}
+          label={
+            <Box component="span">
+              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+                {`Out · ${formatMins(today.record?.effectiveWorkMinutes || 0)}`}
+              </Box>
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                {`In: ${inTime} · Out: ${outTime} (${formatMins(today.record?.effectiveWorkMinutes || 0)})`}
+              </Box>
+            </Box>
+          }
           variant="outlined"
           size="small"
           sx={{ fontWeight: 600, color: 'text.secondary', cursor: 'help' }}
@@ -198,7 +215,16 @@ export function TopBarAttendanceWidget() {
         <Tooltip title={`Break started at ${breakStart}`}>
           <Chip
             icon={<FreeBreakfastIcon sx={{ color: '#EA580C !important' }} />}
-            label={`On ${today.currentBreakType || 'Tea'} Break (${breakStart})`}
+            label={
+              <Box component="span">
+                <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+                  Break
+                </Box>
+                <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                  {`On ${today.currentBreakType || 'Tea'} Break (${breakStart})`}
+                </Box>
+              </Box>
+            }
             color="warning"
             variant="filled"
             size="small"
@@ -246,7 +272,16 @@ export function TopBarAttendanceWidget() {
       <Tooltip title={`Clocked in at ${inTime}`}>
         <Chip
           icon={<AccessTimeIcon sx={{ color: '#16A34A !important' }} />}
-          label={`In: ${inTime} · Working (${formatMins(today.elapsedWorkMinutes + extraWorkedMins)})`}
+          label={
+            <Box component="span">
+              <Box component="span" sx={{ display: { xs: 'inline', sm: 'none' } }}>
+                {formatMins(today.elapsedWorkMinutes + extraWorkedMins)}
+              </Box>
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                {`In: ${inTime} · Working (${formatMins(today.elapsedWorkMinutes + extraWorkedMins)})`}
+              </Box>
+            </Box>
+          }
           color="success"
           variant="outlined"
           size="small"
