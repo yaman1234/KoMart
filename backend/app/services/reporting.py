@@ -207,15 +207,36 @@ async def aggregate_inventory_shrinkage(start: datetime, end: datetime) -> float
             # Stock count correction: negative qty = shortage (loss), positive qty = surplus (gain)
             total += abs(ext) if qty < 0 else -abs(ext)
 
+    from app.services.time_nepal import to_npt
+
+    start_str = to_npt(start).strftime("%Y-%m-%d")
+    end_str = to_npt(end).strftime("%Y-%m-%d")
+
     stock_only_returns = await PurchaseReturn.find(
         {
             "status": PurchaseReturnStatus.closed.value,
             "settlement_type": ReturnSettlementType.stock_only.value,
-            "created_at": {"$gte": start, "$lte": end},
+            "$or": [
+                {"return_date": {"$gte": start_str, "$lte": end_str}},
+                {"return_date": {"$in": [None, ""]}, "created_at": {"$gte": start, "$lte": end}},
+            ],
         }
     ).to_list()
     for ret in stock_only_returns:
         total += float(getattr(ret, "total_amount", 0.0) or 0.0)
+
+    written_off_returns = await PurchaseReturn.find(
+        {
+            "write_off_amount": {"$gt": 0},
+            "$or": [
+                {"write_off_at": {"$gte": start, "$lte": end}},
+                {"write_off_at": None, "return_date": {"$gte": start_str, "$lte": end_str}},
+                {"write_off_at": None, "return_date": {"$in": [None, ""]}, "created_at": {"$gte": start, "$lte": end}},
+            ],
+        }
+    ).to_list()
+    for ret in written_off_returns:
+        total += float(getattr(ret, "write_off_amount", 0.0) or 0.0)
 
     return round(total, 2)
 

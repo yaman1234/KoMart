@@ -56,6 +56,7 @@ from app.services.inventory_movements import (
     load_purchase_return_numbers,
     load_sku_cache,
     load_txn_numbers,
+    movement_search_filter,
     parse_movement_date_filters,
     product_ids_for_search,
     product_stock_rollforward,
@@ -425,11 +426,9 @@ async def _query_movements(
         query = query.find(filters)
 
     if search.strip():
-        product_ids = await product_ids_for_search(search)
-        if product_ids is not None:
-            if not product_ids:
-                return [], 0
-            query = query.find({"product_id": {"$in": product_ids}})
+        search_clause = await movement_search_filter(search)
+        if search_clause is not None:
+            query = query.find(search_clause)
 
     total = await query.count()
     rows = (
@@ -531,11 +530,9 @@ async def movement_summary(
         end_date=end_date,
     )
     if search.strip():
-        product_ids = await product_ids_for_search(search)
-        if product_ids is not None:
-            if not product_ids:
-                return MovementSummaryResponse(movement_count=0, total_in=0, total_out=0)
-            filters = {**filters, "product_id": {"$in": product_ids}}
+        search_clause = await movement_search_filter(search)
+        if search_clause is not None:
+            filters = {"$and": [filters, search_clause]} if filters else search_clause
     summary = await aggregate_movement_summary(filters)
     extra: dict = {}
     if product_id:

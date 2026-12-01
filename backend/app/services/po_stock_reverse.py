@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from fastapi import HTTPException, status
 
 from app.models.inventory import AdjustmentType, InventoryBatch
@@ -228,6 +230,8 @@ async def reverse_po_batches(
     created_by: str,
     reference_id: str,
     reason: str = "Purchase return — reverse receive",
+    created_at: datetime | None = None,
+    adjustment_ids_out: list | None = None,
 ) -> list[BatchDeduction]:
     product = await Product.get(product_id)
     if not product:
@@ -242,7 +246,7 @@ async def reverse_po_batches(
     deductions = await _deduct_from_batches(
         batches, base_qty, product_id=product_id, product_name=product_name,
     )
-    await log_signed_batch_moves(
+    rows = await log_signed_batch_moves(
         product=product,
         moves=[
             SignedBatchMove(
@@ -258,7 +262,10 @@ async def reverse_po_batches(
         created_by=created_by,
         reference_type="purchase_return",
         reference_id=reference_id,
+        created_at=created_at,
     )
+    if adjustment_ids_out is not None:
+        adjustment_ids_out.extend(row.id for row in rows if row.id is not None)
     return deductions
 
 
@@ -272,6 +279,8 @@ async def reverse_supplier_batches(
     reference_id: str,
     reason: str = "Supplier return — reverse stock",
     allow_unlinked: bool = False,
+    created_at: datetime | None = None,
+    adjustment_ids_out: list | None = None,
 ) -> list[BatchDeduction]:
     product = await Product.get(product_id)
     if not product:
@@ -304,7 +313,7 @@ async def reverse_supplier_batches(
     deductions = await _deduct_from_batches(
         batches, base_qty, product_id=product_id, product_name=product_name,
     )
-    await log_signed_batch_moves(
+    rows = await log_signed_batch_moves(
         product=product,
         moves=[
             SignedBatchMove(
@@ -320,5 +329,8 @@ async def reverse_supplier_batches(
         created_by=created_by,
         reference_type="purchase_return",
         reference_id=reference_id,
+        created_at=created_at,
     )
+    if adjustment_ids_out is not None:
+        adjustment_ids_out.extend(row.id for row in rows if row.id is not None)
     return deductions

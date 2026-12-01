@@ -537,6 +537,127 @@ async def test_purchase_return_summary_endpoint(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_purchase_return_recorded_in_movement_ledger_and_searchable(client: AsyncClient):
+    from app.models.inventory import AdjustmentType, StockAdjustment
+
+    manager = await _user(UserRole.manager, "mgr-pr-ledger")
+    token = await _login(client, manager.email)
+    product = await _product()
+    po = await _receive_po(product=product, qty=10, unit_cost=10.0, manager=manager)
+
+    res = await client.post(
+        "/api/v1/purchase-returns",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "return_mode": "po_linked",
+            "purchase_order_id": str(po.id),
+            "items": [{"product_id": str(product.id), "return_qty": 4}],
+            "settlement_type": "reduce_payable",
+            "reason": "damaged",
+            "remarks": "torn cartons",
+        },
+    )
+    assert res.status_code == 201, res.text
+    ret = res.json()
+
+    adj = await StockAdjustment.find_one(
+        StockAdjustment.reference_type == "purchase_return",
+        StockAdjustment.reference_id == ret["id"],
+    )
+    assert adj is not None
+    assert adj.type == AdjustmentType.purchase_return
+    assert adj.quantity == -4
+    assert ret["return_number"] in adj.reason
+    assert "torn cartons" in adj.reason
+
+    mv_res = await client.get(
+        "/api/v1/inventory/movements",
+        params={"movement_type": "purchase_return", "search": ret["return_number"]},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert mv_res.status_code == 200, mv_res.text
+    rows = mv_res.json()["data"]
+    assert any(
+        r["reference_id"] == ret["id"] and r["reference_label"] == ret["return_number"]
+        for r in rows
+    )
+
+
+@pytest.mark.asyncio
+async def test_reduce_payable_rejects_exceeding_unpaid_balance(client: AsyncClient):
+    manager = await _user(UserRole.manager, "mgr-pr-overpay")
+    token = await _login(client, manager.email)
+    product = await _product()
+    po = await _receive_po(product=product, qty=10, unit_cost=10.0, manager=manager)
+    await po.set({
+        "amount_paid": 70.0,
+        "payment_status": PaymentStatus.partial,
+        "updated_at": datetime.now(timezone.utc),
+    })
+
+    res = await client.post(
+        "/api/v1/purchase-returns",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "return_mode": "po_linked",
+            "purchase_order_id": str(po.id),
+            "items": [{"product_id": str(product.id), "return_qty": 4}],
+            "settlement_type": "reduce_payable",
+            "reason": "wrong_item",
+        },
+    )
+    assert res.status_code == 400
+    assert "unpaid PO balance" in res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_write_off_included_in_inventory_shrinkage(client: AsyncClient):
+    from datetime import timedelta
+    from app.services.reporting import aggregate_inventory_shrinkage
+
+    manager = await _user(UserRole.manager, "mgr-pr-shrink")
+    token = await _login(client, manager.email)
+    product = await _product()
+    po = await _receive_po(product=product, qty=5, unit_cost=10.0, manager=manager)
+    await po.set({
+        "amount_paid": 50.0,
+        "payment_status": PaymentStatus.paid,
+        "updated_at": datetime.now(timezone.utc),
+    })
+
+    now = datetime.now(timezone.utc)
+    before_shrink = await aggregate_inventory_shrinkage(
+        now - timedelta(days=1), now + timedelta(days=1),
+    )
+
+    create = await client.post(
+        "/api/v1/purchase-returns",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "return_mode": "po_linked",
+            "purchase_order_id": str(po.id),
+            "items": [{"product_id": str(product.id), "return_qty": 3}],
+            "settlement_type": "refund",
+            "payment_method": "cash",
+        },
+    )
+    assert create.status_code == 201, create.text
+    ret_id = create.json()["id"]
+
+    wo = await client.post(
+        f"/api/v1/purchase-returns/{ret_id}/write-off",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"reason": "Supplier closed"},
+    )
+    assert wo.status_code == 200, wo.text
+
+    after_shrink = await aggregate_inventory_shrinkage(
+        now - timedelta(days=1), now + timedelta(days=1),
+    )
+    assert round(after_shrink - before_shrink, 2) >= 30.0
+
+
+@pytest.mark.asyncio
 async def test_purchase_return_summary_endpoint(client: AsyncClient):
     manager = await _user(UserRole.manager, "mgr-pr-summary")
     token = await _login(client, manager.email)
@@ -572,3 +693,124 @@ async def test_purchase_return_summary_endpoint(client: AsyncClient):
     assert float(outstanding) >= 20.0
     open_count = body.get("open_requested_count", body.get("openRequestedCount"))
     assert int(open_count) >= 1
+
+
+@pytest.mark.asyncio
+async def test_purchase_return_recorded_in_movement_ledger_and_searchable(client: AsyncClient):
+    from app.models.inventory import AdjustmentType, StockAdjustment
+
+    manager = await _user(UserRole.manager, "mgr-pr-ledger")
+    token = await _login(client, manager.email)
+    product = await _product()
+    po = await _receive_po(product=product, qty=10, unit_cost=10.0, manager=manager)
+
+    res = await client.post(
+        "/api/v1/purchase-returns",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "return_mode": "po_linked",
+            "purchase_order_id": str(po.id),
+            "items": [{"product_id": str(product.id), "return_qty": 4}],
+            "settlement_type": "reduce_payable",
+            "reason": "damaged",
+            "remarks": "torn cartons",
+        },
+    )
+    assert res.status_code == 201, res.text
+    ret = res.json()
+
+    adj = await StockAdjustment.find_one(
+        StockAdjustment.reference_type == "purchase_return",
+        StockAdjustment.reference_id == ret["id"],
+    )
+    assert adj is not None
+    assert adj.type == AdjustmentType.purchase_return
+    assert adj.quantity == -4
+    assert ret["return_number"] in adj.reason
+    assert "torn cartons" in adj.reason
+
+    mv_res = await client.get(
+        "/api/v1/inventory/movements",
+        params={"movement_type": "purchase_return", "search": ret["return_number"]},
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert mv_res.status_code == 200, mv_res.text
+    rows = mv_res.json()["data"]
+    assert any(
+        r["reference_id"] == ret["id"] and r["reference_label"] == ret["return_number"]
+        for r in rows
+    )
+
+
+@pytest.mark.asyncio
+async def test_reduce_payable_rejects_exceeding_unpaid_balance(client: AsyncClient):
+    manager = await _user(UserRole.manager, "mgr-pr-overpay")
+    token = await _login(client, manager.email)
+    product = await _product()
+    po = await _receive_po(product=product, qty=10, unit_cost=10.0, manager=manager)
+    await po.set({
+        "amount_paid": 70.0,
+        "payment_status": PaymentStatus.partial,
+        "updated_at": datetime.now(timezone.utc),
+    })
+
+    res = await client.post(
+        "/api/v1/purchase-returns",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "return_mode": "po_linked",
+            "purchase_order_id": str(po.id),
+            "items": [{"product_id": str(product.id), "return_qty": 4}],
+            "settlement_type": "reduce_payable",
+            "reason": "wrong_item",
+        },
+    )
+    assert res.status_code == 400
+    assert "unpaid PO balance" in res.json()["detail"]
+
+
+@pytest.mark.asyncio
+async def test_write_off_included_in_inventory_shrinkage(client: AsyncClient):
+    from datetime import timedelta
+    from app.services.reporting import aggregate_inventory_shrinkage
+
+    manager = await _user(UserRole.manager, "mgr-pr-shrink")
+    token = await _login(client, manager.email)
+    product = await _product()
+    po = await _receive_po(product=product, qty=5, unit_cost=10.0, manager=manager)
+    await po.set({
+        "amount_paid": 50.0,
+        "payment_status": PaymentStatus.paid,
+        "updated_at": datetime.now(timezone.utc),
+    })
+
+    now = datetime.now(timezone.utc)
+    before_shrink = await aggregate_inventory_shrinkage(
+        now - timedelta(days=1), now + timedelta(days=1),
+    )
+
+    create = await client.post(
+        "/api/v1/purchase-returns",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "return_mode": "po_linked",
+            "purchase_order_id": str(po.id),
+            "items": [{"product_id": str(product.id), "return_qty": 3}],
+            "settlement_type": "refund",
+            "payment_method": "cash",
+        },
+    )
+    assert create.status_code == 201, create.text
+    ret_id = create.json()["id"]
+
+    wo = await client.post(
+        f"/api/v1/purchase-returns/{ret_id}/write-off",
+        headers={"Authorization": f"Bearer {token}"},
+        json={"reason": "Supplier closed"},
+    )
+    assert wo.status_code == 200, wo.text
+
+    after_shrink = await aggregate_inventory_shrinkage(
+        now - timedelta(days=1), now + timedelta(days=1),
+    )
+    assert round(after_shrink - before_shrink, 2) >= 30.0

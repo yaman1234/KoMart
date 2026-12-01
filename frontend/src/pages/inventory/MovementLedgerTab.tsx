@@ -14,7 +14,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { StatCard } from '@/components/common/StatCard';
 import { NepaliAwareDatePicker } from '@/components/common/NepaliAwareDatePicker';
@@ -46,6 +46,7 @@ interface MovementLedgerTabProps {
 
 export function MovementLedgerTab({ productId, hideProductColumn, onHandStock }: MovementLedgerTabProps) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const currentUser = useAuthStore((s) => s.user);
   const canAlign = isAdmin(currentUser?.role);
   const alignMutation = useAlignLedger();
@@ -54,9 +55,11 @@ export function MovementLedgerTab({ productId, hideProductColumn, onHandStock }:
   const [alignProductId, setAlignProductId] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(25);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => (productId ? '' : (searchParams.get('search') ?? '')));
   const [direction, setDirection] = useState<'' | 'in' | 'out'>('');
-  const [movementType, setMovementType] = useState<InventoryMovementQueryParams['movementType']>('');
+  const [movementType, setMovementType] = useState<InventoryMovementQueryParams['movementType']>(
+    () => (searchParams.get('movementType') as InventoryMovementQueryParams['movementType']) ?? '',
+  );
   const [startDate, setStartDate] = useState(dayjs().subtract(3, 'month').format('YYYY-MM-DD'));
   const [endDate, setEndDate] = useState(dayjs().format('YYYY-MM-DD'));
 
