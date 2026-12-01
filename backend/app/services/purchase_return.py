@@ -30,6 +30,7 @@ from app.schemas.purchase_return import (
 from app.services.audit import log_audit
 from app.services.payment_methods import normalize_payment_method
 from app.services.po_stock_reverse import (
+    aggregate_all_returnable_by_product,
     aggregate_supplier_returnable_by_product,
     leftover_by_product_for_po,
     leftover_for_po,
@@ -233,13 +234,45 @@ async def list_returnable_lines_for_po(po: PurchaseOrder) -> list[ReturnableLine
     return lines
 
 
-async def list_returnable_lines_for_supplier(supplier_id: str) -> list[ReturnableLineResponse]:
-    by_product = await aggregate_supplier_returnable_by_product(supplier_id.strip())
+async def _load_product_summaries_by_id(product_ids: list[str]) -> dict[str, dict]:
+    from bson import ObjectId
+    from app.models.product import Product
+
+    if not product_ids:
+        return {}
+    object_ids = []
+    for pid in product_ids:
+        try:
+            object_ids.append(ObjectId(pid))
+        except Exception:
+            continue
+    if not object_ids:
+        return {}
+    col = Product.get_motor_collection()
+    docs = await col.find(
+        {"_id": {"$in": object_ids}},
+        {"name": 1, "sku": 1, "uom": 1, "cost_price": 1},
+    ).to_list(None)
+    return {str(d["_id"]): d for d in docs}
+
+
+async def list_returnable_lines_for_supplier(
+    supplier_id: str,
+    *,
+    include_all: bool = False,
+) -> list[ReturnableLineResponse]:
+    supplier_by_product = await aggregate_supplier_returnable_by_product(supplier_id.strip())
+    if include_all:
+        all_by_product = await aggregate_all_returnable_by_product()
+        by_product: dict[str, dict] = dict(all_by_product)
+    else:
+        by_product = supplier_by_product
+
     if not by_product:
         return []
 
     product_ids = list(by_product.keys())
-    products_by_id = await _load_products_by_id(product_ids)
+    products_by_id = await _load_product_summaries_by_id(product_ids)
 
     lines: list[ReturnableLineResponse] = []
     for pid, meta in by_product.items():
@@ -248,15 +281,17 @@ async def list_returnable_lines_for_supplier(supplier_id: str) -> list[Returnabl
         product = products_by_id.get(pid)
         if not product:
             continue
-        name = product.name
-        sku = product.sku or ""
-        base_uom = getattr(product, "uom", None) or "pcs"
-        fallback_cost = float(product.cost_price or 0)
+        name = product.get("name") or ""
+        sku = product.get("sku") or ""
+        base_uom = product.get("uom") or "pcs"
+        fallback_cost = float(product.get("cost_price") or 0)
         avg_cost = (
             round(meta["cost_sum"] / meta["cost_qty"], 4)
             if meta["cost_qty"] > 0
             else fallback_cost
         )
+        linked_meta = supplier_by_product.get(pid)
+        is_linked = bool(linked_meta and linked_meta["qty"] > 0)
         lines.append(
             ReturnableLineResponse(
                 product_id=pid,
@@ -267,9 +302,10 @@ async def list_returnable_lines_for_supplier(supplier_id: str) -> list[Returnabl
                 received_quantity=meta["qty"],
                 units_per_buy_uom=1,
                 sku=sku,
+                is_supplier_linked=is_linked,
             )
         )
-    lines.sort(key=lambda x: x.product_name.lower())
+    lines.sort(key=lambda x: (not x.is_supplier_linked, x.product_name.lower()))
     return lines
 
 
@@ -324,10 +360,12 @@ async def _build_po_linked_items(
 async def _build_supplier_items(
     supplier_id: str,
     qty_by_product: dict[str, int],
+    *,
+    include_all: bool = False,
 ) -> tuple[list[PurchaseReturnItem], float]:
     available = {
         line.product_id: line
-        for line in await list_returnable_lines_for_supplier(supplier_id)
+        for line in await list_returnable_lines_for_supplier(supplier_id, include_all=include_all)
     }
     products_by_id = await _load_products_by_id(list(qty_by_product.keys()))
     built: list[PurchaseReturnItem] = []
@@ -620,7 +658,10 @@ async def create_purchase_return(
             sample = await PurchaseOrder.find_one(PurchaseOrder.supplier_id == supplier_id)
             supplier_name = sample.supplier_name if sample else supplier_id
 
-        built_items, total_amount = await _build_supplier_items(supplier_id, qty_by_product)
+        include_all = bool(getattr(body, "include_all", False))
+        built_items, total_amount = await _build_supplier_items(
+            supplier_id, qty_by_product, include_all=include_all,
+        )
 
         initial_status = (
             PurchaseReturnStatus.requested
@@ -662,6 +703,7 @@ async def create_purchase_return(
                         base_qty=item.return_qty,
                         created_by=current_user.name,
                         reference_id=return_id,
+                        allow_unlinked=include_all,
                     )
                 )
             if settlement != ReturnSettlementType.refund:
