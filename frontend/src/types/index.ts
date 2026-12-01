@@ -2159,6 +2159,10 @@ export interface PurchaseReturnableLine {
 
 
 
+  isSupplierLinked?: boolean;
+
+
+
 }
 
 
@@ -2176,6 +2180,10 @@ export interface PurchaseReturnCreatePayload {
 
 
   supplierId?: string;
+
+
+
+  includeAll?: boolean;
 
 
 

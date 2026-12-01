@@ -986,13 +986,16 @@ export const purchaseReturnService = {
 
   },
 
-  getAvailableBySupplier: async (supplierId: string): Promise<import('@/types').PurchaseReturnableLine[]> => {
+  getAvailableBySupplier: async (
+    supplierId: string,
+    includeAll = false,
+  ): Promise<import('@/types').PurchaseReturnableLine[]> => {
 
     if (useMock()) return mockApi.getReturnableLinesBySupplier(supplierId);
 
     const { data } = await apiClient.get('/purchase-returns/available-by-supplier', {
 
-      params: { supplierId },
+      params: includeAll ? { supplierId, includeAll: true } : { supplierId },
 
     });
 

@@ -20,10 +20,14 @@ export function usePurchaseReturns(purchaseOrderId: string, enabled = true) {
   });
 }
 
-export function useSupplierReturnableLines(supplierId: string, enabled = true) {
+export function useSupplierReturnableLines(
+  supplierId: string,
+  enabled = true,
+  includeAll = false,
+) {
   return useQuery({
-    queryKey: QUERY_KEYS.purchaseReturnableBySupplier(supplierId),
-    queryFn: () => purchaseReturnService.getAvailableBySupplier(supplierId),
+    queryKey: [...QUERY_KEYS.purchaseReturnableBySupplier(supplierId), includeAll],
+    queryFn: () => purchaseReturnService.getAvailableBySupplier(supplierId, includeAll),
     enabled: Boolean(supplierId) && enabled,
   });
 }

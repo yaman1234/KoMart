@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Box,
   Button,
   Checkbox,
   CircularProgress,
+  FormControlLabel,
   MenuItem,
   Table,
   TableBody,
   TableCell,
   TableFooter,
   TableHead,
+  TablePagination,
   TableRow,
   TextField,
   Typography,
@@ -44,12 +46,83 @@ interface LineDraft {
   qty: number;
 }
 
+const DEFAULT_DRAFT: LineDraft = { selected: false, qty: 1 };
+
+const SupplierReturnRow = memo(function SupplierReturnRow({
+  line,
+  draft,
+  onToggle,
+  onQtyChange,
+}: {
+  line: import('@/types').PurchaseReturnableLine;
+  draft: LineDraft;
+  onToggle: (productId: string, checked: boolean) => void;
+  onQtyChange: (productId: string, qty: number) => void;
+}) {
+  const selectable = Boolean(line.productId?.trim() && line.sku?.trim());
+  const qty = selectable && draft.selected ? Math.min(draft.qty, line.availableQty) : 0;
+  const lineTotal = Math.round(line.unitCost * qty * 100) / 100;
+
+  return (
+    <TableRow>
+      <TableCell padding="checkbox">
+        <Checkbox
+          checked={selectable && draft.selected}
+          disabled={!selectable}
+          onChange={(e) => onToggle(line.productId, e.target.checked)}
+        />
+      </TableCell>
+      <TableCell>
+        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+          {line.productName}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+          SKU: {line.sku?.trim() || 'No SKU'}
+          {line.isSupplierLinked === false ? ' · Not linked to supplier' : ''}
+        </Typography>
+        {line.orderNumber ? (
+          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+            PO: {line.orderNumber}
+          </Typography>
+        ) : null}
+      </TableCell>
+      <TableCell align="right">{line.availableQty}</TableCell>
+      <TableCell align="right" sx={{ width: 110 }}>
+        <TextField
+          size="small"
+          type="number"
+          value={draft.qty}
+          disabled={!selectable || !draft.selected}
+          onChange={(e) => {
+            const nextQty = Math.max(
+              1,
+              Math.min(line.availableQty, Number(e.target.value) || 1),
+            );
+            onQtyChange(line.productId, nextQty);
+          }}
+          slotProps={{ htmlInput: { min: 1, max: line.availableQty } }}
+        />
+      </TableCell>
+      <TableCell align="right">{formatCurrency(line.unitCost)}</TableCell>
+      <TableCell align="right">{formatCurrency(lineTotal)}</TableCell>
+    </TableRow>
+  );
+});
+
 export function SupplierReturnDialog({ open, supplierId, onClose }: SupplierReturnDialogProps) {
-  const { data, isLoading, isError, isSuccess, refetch } = useSupplierReturnableLines(supplierId, open);
+  const [showAllProducts, setShowAllProducts] = useState(false);
+  const { data, isLoading, isError, isSuccess, refetch } = useSupplierReturnableLines(
+    supplierId,
+    open,
+    showAllProducts,
+  );
   const lines = isSuccess ? (data ?? []) : [];
   const createMutation = useCreatePurchaseReturn();
   const [drafts, setDrafts] = useState<Record<string, LineDraft>>({});
   const [search, setSearch] = useState('');
+  const deferredSearch = useDeferredValue(search);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
   const [reason, setReason] = useState<PurchaseReturnReason>('expired');
   const [settlement, setSettlement] = useState<PurchaseReturnSettlement>('stock_only');
   const [remarks, setRemarks] = useState('');
@@ -57,31 +130,57 @@ export function SupplierReturnDialog({ open, supplierId, onClose }: SupplierRetu
 
   useEffect(() => {
     if (!open) return;
+    setShowAllProducts(false);
     setSearch('');
+    setPage(0);
     setError('');
     setRemarks('');
     setReason('expired');
     setSettlement('stock_only');
+    setDrafts({});
   }, [open, supplierId]);
 
-  useEffect(() => {
-    if (!open || !isSuccess) return;
-    const next: Record<string, LineDraft> = {};
-    for (const line of lines) {
-      next[line.productId] = { selected: false, qty: 1 };
-    }
-    setDrafts(next);
-  }, [open, isSuccess, lines]);
-
   const filteredLines = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     if (!q) return lines;
     return lines.filter(
       (l) =>
         l.productName.toLowerCase().includes(q) ||
         (l.sku || '').toLowerCase().includes(q),
     );
-  }, [lines, search]);
+  }, [lines, deferredSearch]);
+
+  useEffect(() => {
+    setPage(0);
+  }, [deferredSearch, showAllProducts]);
+
+  const pagedLines = useMemo(() => {
+    const start = page * rowsPerPage;
+    return filteredLines.slice(start, start + rowsPerPage);
+  }, [filteredLines, page, rowsPerPage]);
+
+  const handleToggle = useCallback((productId: string, checked: boolean) => {
+    setDrafts((prev) => {
+      const cur = prev[productId] ?? DEFAULT_DRAFT;
+      return {
+        ...prev,
+        [productId]: {
+          selected: checked,
+          qty: checked ? (cur.qty > 0 ? cur.qty : 1) : cur.qty,
+        },
+      };
+    });
+  }, []);
+
+  const handleQtyChange = useCallback((productId: string, qty: number) => {
+    setDrafts((prev) => {
+      const cur = prev[productId] ?? DEFAULT_DRAFT;
+      return {
+        ...prev,
+        [productId]: { ...cur, qty },
+      };
+    });
+  }, []);
 
   const selectedTotal = useMemo(() => {
     let total = 0;
@@ -113,6 +212,7 @@ export function SupplierReturnDialog({ open, supplierId, onClose }: SupplierRetu
       await createMutation.mutateAsync({
         returnMode: 'supplier',
         supplierId,
+        includeAll: showAllProducts || undefined,
         items,
         settlementType: settlement,
         reason,
@@ -150,10 +250,25 @@ export function SupplierReturnDialog({ open, supplierId, onClose }: SupplierRetu
           {error}
         </Alert>
       )}
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-        For expired or slow-moving stock. Does not change any purchase order totals. Only leftover
-        stock from this supplier&apos;s POs can be returned.
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        For expired or slow-moving stock. Does not change any purchase order totals.
       </Typography>
+
+      <FormControlLabel
+        sx={{ mb: 1.5 }}
+        control={
+          <Checkbox
+            size="small"
+            checked={showAllProducts}
+            onChange={(e) => setShowAllProducts(e.target.checked)}
+          />
+        }
+        label={
+          <Typography variant="body2">
+            Show all in-stock products (including items not linked to this supplier)
+          </Typography>
+        }
+      />
 
       {isError && (
         <Alert
@@ -173,7 +288,9 @@ export function SupplierReturnDialog({ open, supplierId, onClose }: SupplierRetu
 
       {isSuccess && lines.length === 0 && (
         <Alert severity="info" sx={{ mb: 2 }}>
-          No returnable leftover from this supplier&apos;s purchase orders.
+          {showAllProducts
+            ? 'No in-stock products available to return.'
+            : "No returnable leftover from this supplier's purchase orders. Check \"Show all in-stock products\" above to include unlinked items."}
         </Alert>
       )}
 
@@ -214,66 +331,15 @@ export function SupplierReturnDialog({ open, supplierId, onClose }: SupplierRetu
                     </TableCell>
                   </TableRow>
                 )}
-                {filteredLines.map((line) => {
-                  const selectable = Boolean(line.productId?.trim() && line.sku?.trim());
-                  const d = drafts[line.productId] ?? { selected: false, qty: line.availableQty };
-                  const qty = selectable && d.selected ? Math.min(d.qty, line.availableQty) : 0;
-                  const lineTotal = Math.round(line.unitCost * qty * 100) / 100;
-                  return (
-                    <TableRow key={line.productId}>
-                      <TableCell padding="checkbox">
-                        <Checkbox
-                          checked={selectable && d.selected}
-                          disabled={!selectable}
-                          onChange={(e) =>
-                            setDrafts((prev) => ({
-                              ...prev,
-                              [line.productId]: {
-                                selected: e.target.checked,
-                                qty: e.target.checked ? (d.qty > 0 ? d.qty : 1) : d.qty,
-                              },
-                            }))
-                          }
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
-                          {line.productName}
-                        </Typography>
-                        <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                          SKU: {line.sku?.trim() || 'No SKU'}
-                        </Typography>
-                        {line.orderNumber ? (
-                          <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
-                            PO: {line.orderNumber}
-                          </Typography>
-                        ) : null}
-                      </TableCell>
-                      <TableCell align="right">{line.availableQty}</TableCell>
-                      <TableCell align="right" sx={{ width: 110 }}>
-                        <TextField
-                          size="small"
-                          type="number"
-                          value={d.qty}
-                          disabled={!selectable || !d.selected}
-                          onChange={(e) => {
-                            const nextQty = Math.max(
-                              1,
-                              Math.min(line.availableQty, Number(e.target.value) || 1),
-                            );
-                            setDrafts((prev) => ({
-                              ...prev,
-                              [line.productId]: { ...d, qty: nextQty },
-                            }));
-                          }}
-                          slotProps={{ htmlInput: { min: 1, max: line.availableQty } }}
-                        />
-                      </TableCell>
-                      <TableCell align="right">{formatCurrency(line.unitCost)}</TableCell>
-                      <TableCell align="right">{formatCurrency(lineTotal)}</TableCell>
-                    </TableRow>
-                  );
-                })}
+                {pagedLines.map((line) => (
+                  <SupplierReturnRow
+                    key={line.productId}
+                    line={line}
+                    draft={drafts[line.productId] ?? DEFAULT_DRAFT}
+                    onToggle={handleToggle}
+                    onQtyChange={handleQtyChange}
+                  />
+                ))}
               </TableBody>
               <TableFooter>
                 <TableRow>
@@ -291,6 +357,21 @@ export function SupplierReturnDialog({ open, supplierId, onClose }: SupplierRetu
               </TableFooter>
             </Table>
           </Box>
+          {filteredLines.length > rowsPerPage && (
+            <TablePagination
+              component="div"
+              count={filteredLines.length}
+              page={page}
+              onPageChange={(_, nextPage) => setPage(nextPage)}
+              rowsPerPage={rowsPerPage}
+              onRowsPerPageChange={(e) => {
+                setRowsPerPage(parseInt(e.target.value, 10));
+                setPage(0);
+              }}
+              rowsPerPageOptions={[25, 50, 100]}
+              sx={{ mb: 1 }}
+            />
+          )}
         </>
       )}
 

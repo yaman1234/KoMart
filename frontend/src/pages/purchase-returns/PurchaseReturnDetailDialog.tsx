@@ -19,8 +19,17 @@ import {
 import CloseIcon from '@mui/icons-material/Close';
 import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalanceWalletOutlined';
 import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import PictureAsPdfIcon from '@mui/icons-material/PictureAsPdf';
+import PrintIcon from '@mui/icons-material/Print';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
+import { APP_NAME } from '@/constants';
+import { useStoreSettings } from '@/hooks/useSettings';
 import { formatCurrency } from '@/utils';
+import {
+  downloadPurchaseReturnPdf,
+  printPurchaseReturnBill,
+} from '@/utils/purchaseReturnPrint';
+import { showApiError, showError, showSuccess } from '@/utils/toast';
 import type { PurchaseReturn, PurchaseReturnMode, PurchaseReturnSettlement } from '@/types';
 
 const MODE_LABELS: Record<PurchaseReturnMode, string> = {
@@ -49,11 +58,39 @@ interface PurchaseReturnDetailDialogProps {
   onOpenSupplier: (row: PurchaseReturn) => void;
 }
 
-function MoneyStat({
+function BillMetaRow({
+  label,
+  value,
+  bold,
+}: {
+  label: string;
+  value: string;
+  bold?: boolean;
+}) {
+  return (
+    <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, py: 0.35 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
+        {label}
+      </Typography>
+      <Typography
+        variant="body2"
+        sx={{
+          fontWeight: bold ? 700 : 500,
+          textAlign: 'right',
+          fontVariantNumeric: bold ? 'tabular-nums' : undefined,
+        }}
+      >
+        {value}
+      </Typography>
+    </Box>
+  );
+}
+
+function TotalRow({
   label,
   value,
   emphasize,
-  tone,
+  tone = 'default',
 }: {
   label: string;
   value: string;
@@ -70,27 +107,31 @@ function MoneyStat({
           : 'text.primary';
 
   return (
-    <Box sx={{ minWidth: 0 }}>
-      <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 0.25 }}>
+    <Box
+      sx={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'baseline',
+        gap: 3,
+        py: 0.4,
+      }}
+    >
+      <Typography
+        variant={emphasize ? 'subtitle2' : 'body2'}
+        color={emphasize ? 'text.primary' : 'text.secondary'}
+        sx={{ fontWeight: emphasize ? 700 : 500 }}
+      >
         {label}
       </Typography>
       <Typography
         variant={emphasize ? 'subtitle1' : 'body2'}
-        sx={{ fontWeight: emphasize ? 700 : 600, color, fontVariantNumeric: 'tabular-nums' }}
+        sx={{
+          fontWeight: emphasize ? 700 : 600,
+          color,
+          fontVariantNumeric: 'tabular-nums',
+          textAlign: 'right',
+        }}
       >
-        {value}
-      </Typography>
-    </Box>
-  );
-}
-
-function MetaRow({ label, value }: { label: string; value: string }) {
-  return (
-    <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 2, py: 0.5 }}>
-      <Typography variant="body2" color="text.secondary" sx={{ flexShrink: 0 }}>
-        {label}
-      </Typography>
-      <Typography variant="body2" sx={{ fontWeight: 500, textAlign: 'right' }}>
         {value}
       </Typography>
     </Box>
@@ -105,6 +146,8 @@ export function PurchaseReturnDetailDialog({
   onOpenPo,
   onOpenSupplier,
 }: PurchaseReturnDetailDialogProps) {
+  const { data: storeSettings } = useStoreSettings();
+
   if (!detail) return null;
 
   const status = detail.status;
@@ -121,137 +164,218 @@ export function PurchaseReturnDetailDialog({
   const showWriteOff = writeOff > 0;
   const showOutstanding = isRefund && (isRequested || outstanding > 0);
   const showReceived = isRefund;
-  const moneyCols = 1 + (showReceived ? 1 : 0) + (showWriteOff ? 1 : 0) + (showOutstanding ? 1 : 0);
+
+  const storeName = storeSettings?.storeName?.trim() || APP_NAME;
+  const headerLines =
+    storeSettings?.receiptHeader?.split('\n').map((l) => l.trim()).filter(Boolean) ?? [];
+  const address = storeSettings?.address?.trim();
+  const phone = storeSettings?.phone?.trim();
+  const pan = storeSettings?.pan?.trim();
+
+  const totalQty = detail.items.reduce((sum, item) => sum + item.returnQty, 0);
+  const itemsSubtotal = detail.items.reduce((sum, item) => sum + item.lineTotal, 0);
+
+  const handlePrint = () => {
+    const result = printPurchaseReturnBill(detail, storeSettings);
+    if (!result.ok) {
+      showError(result.message ?? 'Print blocked. Allow pop-ups or use Save as PDF.');
+    }
+  };
+
+  const handleSavePdf = () => {
+    try {
+      downloadPurchaseReturnPdf(detail, storeSettings);
+      showSuccess('PDF downloaded.');
+    } catch (err) {
+      showApiError(err, 'Failed to generate PDF.');
+    }
+  };
 
   return (
-    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
       <DialogTitle
         sx={{
           display: 'flex',
-          alignItems: 'flex-start',
+          alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 1,
-          pb: 1,
-          pr: 1,
+          gap: 1.5,
+          py: 1.5,
+          px: 3,
         }}
       >
-        <Box sx={{ minWidth: 0 }}>
-          <Typography variant="h6" component="span" sx={{ fontWeight: 700, display: 'block' }}>
-            {detail.returnNumber}
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+          <Typography variant="subtitle1" component="span" sx={{ fontWeight: 700, mr: 0.5 }}>
+            Purchase Return Bill
           </Typography>
-          <Stack direction="row" spacing={0.75} useFlexGap sx={{ mt: 1, flexWrap: 'wrap' }}>
-            <Chip
-              size="small"
-              label={STATUS_LABELS[status] ?? status}
-              color={isRequested ? 'warning' : 'success'}
-              variant="outlined"
-            />
-            <Chip
-              size="small"
-              label={SETTLEMENT_LABELS[detail.settlementType] ?? detail.settlementType}
-              variant="outlined"
-            />
-            <Chip
-              size="small"
-              label={MODE_LABELS[detail.returnMode] ?? detail.returnMode}
-              color={detail.returnMode === 'po_linked' ? 'primary' : 'default'}
-              variant="outlined"
-            />
-          </Stack>
-        </Box>
-        <IconButton aria-label="Close" onClick={onClose} size="small" sx={{ mt: -0.25 }}>
+          <Chip
+            size="small"
+            label={STATUS_LABELS[status] ?? status}
+            color={isRequested ? 'warning' : 'success'}
+            variant="outlined"
+          />
+          <Chip
+            size="small"
+            label={SETTLEMENT_LABELS[detail.settlementType] ?? detail.settlementType}
+            variant="outlined"
+          />
+          <Chip
+            size="small"
+            label={MODE_LABELS[detail.returnMode] ?? detail.returnMode}
+            color={detail.returnMode === 'po_linked' ? 'primary' : 'default'}
+            variant="outlined"
+          />
+        </Stack>
+        <IconButton aria-label="Close" onClick={onClose} size="small">
           <CloseIcon />
         </IconButton>
       </DialogTitle>
 
-      <DialogContent dividers sx={{ px: 0, py: 0 }}>
-        <Box
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: {
-              xs: moneyCols === 1 ? '1fr' : '1fr 1fr',
-              sm: `repeat(${moneyCols}, minmax(0, 1fr))`,
-            },
-            gap: 2,
-            px: 3,
-            py: 2,
-            bgcolor: 'action.hover',
-            borderBottom: 1,
-            borderColor: 'divider',
-          }}
-        >
-          <MoneyStat label="Total" value={formatCurrency(detail.totalAmount)} emphasize />
-          {showReceived && (
-            <MoneyStat
-              label="Received"
-              value={formatCurrency(received)}
-              tone={received > 0 ? 'success' : 'muted'}
-            />
-          )}
-          {showWriteOff && (
-            <MoneyStat label="Written off" value={formatCurrency(writeOff)} tone="muted" />
-          )}
-          {showOutstanding && (
-            <MoneyStat
-              label="Still due"
-              value={formatCurrency(outstanding)}
-              tone={outstanding > 0 ? 'warning' : 'muted'}
-              emphasize={outstanding > 0}
-            />
-          )}
-        </Box>
-
-        <Box sx={{ px: 3, py: 2 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 0.75 }}>
-            Details
+      <DialogContent dividers sx={{ p: 0 }}>
+        {/* Shop Header + PAN */}
+        <Box sx={{ px: 3, pt: 2.5, pb: 2, textAlign: 'center', bgcolor: 'background.paper' }}>
+          <Typography
+            variant="h5"
+            sx={{ fontWeight: 800, letterSpacing: 0.5, fontSize: { xs: '1.35rem', sm: '1.55rem' } }}
+          >
+            {storeName}
           </Typography>
-          <MetaRow label="Supplier" value={detail.supplierName || '—'} />
-          {detail.orderNumber ? <MetaRow label="Purchase order" value={detail.orderNumber} /> : null}
-          <MetaRow label="Return date" value={detail.returnDate || '—'} />
-          <MetaRow label="Reason" value={reasonLabel} />
-          <MetaRow label="Created by" value={detail.createdBy || '—'} />
-          {detail.remarks ? <MetaRow label="Remarks" value={detail.remarks} /> : null}
-          {detail.writeOffReason ? (
-            <MetaRow label="Write-off note" value={detail.writeOffReason} />
+          {address ? (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
+              {address}
+            </Typography>
           ) : null}
+          {headerLines.map((line) => (
+            <Typography key={line} variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+              {line}
+            </Typography>
+          ))}
+          {phone ? (
+            <Typography variant="body2" color="text.secondary">
+              Phone: {phone}
+            </Typography>
+          ) : null}
+          <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.25 }}>
+            PAN: {pan || '—'}
+          </Typography>
         </Box>
 
         <Divider />
 
+        {/* Bill Title Banner */}
+        <Box
+          sx={{
+            px: 3,
+            py: 1,
+            bgcolor: 'action.hover',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 1,
+          }}
+        >
+          <Typography
+            variant="overline"
+            sx={{ fontWeight: 700, letterSpacing: 1.5, lineHeight: 1.4 }}
+          >
+            Purchase Return / Debit Note
+          </Typography>
+          <Typography
+            variant="subtitle2"
+            sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}
+          >
+            {detail.returnNumber}
+          </Typography>
+        </Box>
+
+        <Divider />
+
+        {/* Bill Metadata (Supplier & Bill Info) */}
+        <Box
+          sx={{
+            px: 3,
+            py: 2,
+            display: 'grid',
+            gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+            gap: { xs: 1.5, sm: 4 },
+          }}
+        >
+          <Box>
+            <BillMetaRow label="Supplier" value={detail.supplierName || '—'} bold />
+            {detail.orderNumber ? (
+              <BillMetaRow label="Purchase order" value={detail.orderNumber} />
+            ) : null}
+            <BillMetaRow
+              label="Return mode"
+              value={MODE_LABELS[detail.returnMode] ?? detail.returnMode}
+            />
+            <BillMetaRow label="Reason" value={reasonLabel} />
+          </Box>
+          <Box>
+            <BillMetaRow label="Bill / Return no." value={detail.returnNumber} bold />
+            <BillMetaRow label="Return date" value={detail.returnDate || '—'} />
+            <BillMetaRow
+              label="Settlement"
+              value={SETTLEMENT_LABELS[detail.settlementType] ?? detail.settlementType}
+            />
+            <BillMetaRow label="Created by" value={detail.createdBy || '—'} />
+          </Box>
+        </Box>
+
+        {(detail.remarks || detail.writeOffReason) && (
+          <Box sx={{ px: 3, pb: 1.5 }}>
+            {detail.remarks ? <BillMetaRow label="Remarks" value={detail.remarks} /> : null}
+            {detail.writeOffReason ? (
+              <BillMetaRow label="Write-off note" value={detail.writeOffReason} />
+            ) : null}
+          </Box>
+        )}
+
+        <Divider />
+
+        {/* Returned Items Table */}
         <Box sx={{ px: 3, py: 2 }}>
-          <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-            Returned items
+          <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
+            Returned Items
           </Typography>
           <Table size="small">
             <TableHead>
-              <TableRow>
-                <TableCell sx={{ pl: 0 }}>Product</TableCell>
-                <TableCell align="right">Qty</TableCell>
-                <TableCell align="right" sx={{ pr: 0 }}>
-                  Line total
+              <TableRow sx={{ bgcolor: 'action.hover' }}>
+                <TableCell sx={{ width: 44, fontWeight: 700 }}>Line #</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Product</TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>
+                  Qty
+                </TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>
+                  Rate
+                </TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>
+                  Line Total
                 </TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {detail.items.map((item) => (
-                <TableRow key={`${item.productId}-${item.productName}`}>
-                  <TableCell sx={{ pl: 0 }}>
+              {detail.items.map((item, idx) => (
+                <TableRow key={`${item.productId}-${item.productName}-${idx}`}>
+                  <TableCell sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+                    {idx + 1}
+                  </TableCell>
+                  <TableCell>
                     <Typography variant="body2" sx={{ fontWeight: 500 }}>
                       {item.productName}
                     </Typography>
-                    {item.baseUom ? (
-                      <Typography variant="caption" color="text.secondary">
-                        @ {formatCurrency(item.unitCost)} / {item.baseUom}
-                      </Typography>
-                    ) : null}
                   </TableCell>
                   <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                     {item.returnQty}
                     {item.baseUom ? ` ${item.baseUom}` : ''}
                   </TableCell>
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatCurrency(item.unitCost)}
+                    {item.baseUom ? ` / ${item.baseUom}` : ''}
+                  </TableCell>
                   <TableCell
                     align="right"
-                    sx={{ pr: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+                    sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
                   >
                     {formatCurrency(item.lineTotal)}
                   </TableCell>
@@ -259,21 +383,79 @@ export function PurchaseReturnDetailDialog({
               ))}
             </TableBody>
           </Table>
+
+          {/* Bill Totals Section */}
+          <Box
+            sx={{
+              mt: 2,
+              pt: 1.5,
+              borderTop: 1,
+              borderColor: 'divider',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              flexWrap: 'wrap',
+              gap: 2,
+            }}
+          >
+            <Typography variant="body2" color="text.secondary">
+              {detail.items.length} line{detail.items.length === 1 ? '' : 's'} · Total qty:{' '}
+              <Box component="span" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                {totalQty}
+              </Box>
+            </Typography>
+
+            <Box sx={{ minWidth: { xs: '100%', sm: 260 }, ml: 'auto' }}>
+              {Math.abs(itemsSubtotal - detail.totalAmount) > 0.005 && (
+                <TotalRow label="Items Subtotal" value={formatCurrency(itemsSubtotal)} />
+              )}
+              <TotalRow
+                label="Total Return Amount"
+                value={formatCurrency(detail.totalAmount)}
+                emphasize
+              />
+              {showReceived && (
+                <TotalRow
+                  label="Amount Received"
+                  value={formatCurrency(received)}
+                  tone={received > 0 ? 'success' : 'muted'}
+                />
+              )}
+              {showWriteOff && (
+                <TotalRow
+                  label="Written Off"
+                  value={formatCurrency(writeOff)}
+                  tone="muted"
+                />
+              )}
+              {showOutstanding && (
+                <>
+                  <Divider sx={{ my: 0.75 }} />
+                  <TotalRow
+                    label="Balance Due"
+                    value={formatCurrency(outstanding)}
+                    tone={outstanding > 0 ? 'warning' : 'muted'}
+                    emphasize={outstanding > 0}
+                  />
+                </>
+              )}
+            </Box>
+          </Box>
         </Box>
 
         {(detail.payments?.length ?? 0) > 0 && (
           <>
             <Divider />
             <Box sx={{ px: 3, py: 2 }}>
-              <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
-                Payments received
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, mb: 1 }}>
+                Payments Received
               </Typography>
               <Table size="small">
                 <TableHead>
-                  <TableRow>
-                    <TableCell sx={{ pl: 0 }}>Date</TableCell>
-                    <TableCell>Wallet</TableCell>
-                    <TableCell align="right" sx={{ pr: 0 }}>
+                  <TableRow sx={{ bgcolor: 'action.hover' }}>
+                    <TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
+                    <TableCell sx={{ fontWeight: 700 }}>Wallet</TableCell>
+                    <TableCell align="right" sx={{ fontWeight: 700 }}>
                       Amount
                     </TableCell>
                   </TableRow>
@@ -281,11 +463,11 @@ export function PurchaseReturnDetailDialog({
                 <TableBody>
                   {detail.payments!.map((p) => (
                     <TableRow key={p.id}>
-                      <TableCell sx={{ pl: 0 }}>{p.date}</TableCell>
+                      <TableCell>{p.date}</TableCell>
                       <TableCell sx={{ textTransform: 'capitalize' }}>{p.wallet}</TableCell>
                       <TableCell
                         align="right"
-                        sx={{ pr: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
+                        sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}
                       >
                         {formatCurrency(p.amount)}
                       </TableCell>
@@ -300,7 +482,7 @@ export function PurchaseReturnDetailDialog({
 
       <DialogActions
         sx={{
-          px: 2.5,
+          px: 3,
           py: 1.5,
           gap: 1,
           flexWrap: 'wrap',
@@ -336,7 +518,23 @@ export function PurchaseReturnDetailDialog({
           ) : null}
         </Stack>
 
-        <Stack direction="row" spacing={1}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<PrintIcon />}
+            onClick={handlePrint}
+          >
+            Print Receipt
+          </Button>
+          <Button
+            size="small"
+            variant="outlined"
+            startIcon={<PictureAsPdfIcon />}
+            onClick={handleSavePdf}
+          >
+            Save as PDF
+          </Button>
           <Button onClick={onClose} color="inherit">
             Close
           </Button>
