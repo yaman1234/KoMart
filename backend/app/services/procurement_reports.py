@@ -227,7 +227,8 @@ async def generate_purchasing_payables_report(
 
     returns_ledger: list[PurchaseReturnRow] = []
     total_pr_value = 0.0
-    total_pr_refunds = 0.0
+    returns_by_reason: dict[str, float] = defaultdict(float)
+    returns_by_settlement: dict[str, float] = defaultdict(float)
 
     for pr in prs:
         pending = (
@@ -236,12 +237,29 @@ async def generate_purchasing_payables_report(
             else 0.0
         )
         total_pr_value += pr.total_amount
-        total_pr_refunds += pr.amount_received
+        reason_val = (
+            pr.reason.value
+            if hasattr(pr.reason, "value")
+            else str(getattr(pr, "reason", "other") or "other")
+        )
+        settlement_val = (
+            pr.settlement_type.value
+            if hasattr(pr.settlement_type, "value")
+            else str(pr.settlement_type)
+        )
+        mode_val = (
+            pr.return_mode.value
+            if hasattr(pr.return_mode, "value")
+            else str(getattr(pr, "return_mode", "po_linked") or "po_linked")
+        )
+        returns_by_reason[reason_val] += float(pr.total_amount or 0.0)
+        returns_by_settlement[settlement_val] += float(pr.total_amount or 0.0)
 
         returns_ledger.append(
             PurchaseReturnRow(
                 return_id=str(pr.id),
                 return_number=pr.return_number,
+                return_mode=mode_val,
                 order_number=pr.order_number or "",
                 supplier_id=pr.supplier_id,
                 supplier_name=pr.supplier_name,
@@ -251,14 +269,25 @@ async def generate_purchasing_payables_report(
                 amount_received=round(pr.amount_received, 2),
                 write_off_amount=round(pr.write_off_amount, 2),
                 pending_receivable=round(pending, 2),
+                reason=reason_val,
                 status=pr.status.value if hasattr(pr.status, "value") else str(pr.status),
-                settlement_type=(
-                    pr.settlement_type.value
-                    if hasattr(pr.settlement_type, "value")
-                    else str(pr.settlement_type)
-                ),
+                settlement_type=settlement_val,
             )
         )
+
+    from app.models.wallet_ledger import WalletDirection, WalletEntryType, WalletLedgerEntry
+
+    refund_rows = await WalletLedgerEntry.get_motor_collection().aggregate([
+        {
+            "$match": {
+                "entry_type": WalletEntryType.purchase_return.value,
+                "direction": WalletDirection.inflow.value,
+                "date": {"$gte": start_str, "$lte": end_str},
+            }
+        },
+        {"$group": {"_id": None, "total": {"$sum": "$amount"}}},
+    ]).to_list(1)
+    total_pr_refunds = float(refund_rows[0]["total"]) if refund_rows else 0.0
 
     returns_ledger.sort(key=lambda x: x.total_amount, reverse=True)
 
@@ -276,6 +305,8 @@ async def generate_purchasing_payables_report(
         total_purchase_returns_value=round(total_pr_value, 2),
         total_return_refunds_received=round(total_pr_refunds, 2),
         total_supplier_receivables=round(total_supplier_receivables, 2),
+        returns_by_reason={k: round(v, 2) for k, v in returns_by_reason.items()},
+        returns_by_settlement={k: round(v, 2) for k, v in returns_by_settlement.items()},
         returns_ledger=returns_ledger,
     )
 

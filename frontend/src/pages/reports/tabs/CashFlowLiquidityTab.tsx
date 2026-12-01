@@ -79,6 +79,19 @@ export function CashFlowLiquidityTab() {
   }, [walletsList]);
 
   const movements = useMemo(() => data?.movements ?? [], [data]);
+  const [movementTypeFilter, setMovementTypeFilter] = useState<string>('all');
+  const [movementPage, setMovementPage] = useState(0);
+  const [movementRowsPerPage, setMovementRowsPerPage] = useState(15);
+
+  const filteredMovements = useMemo(() => {
+    if (movementTypeFilter === 'all') return movements;
+    return movements.filter((m) => (m.entryType ?? m.entry_type ?? '') === movementTypeFilter);
+  }, [movements, movementTypeFilter]);
+
+  const pagedMovements = useMemo(() => {
+    const start = movementPage * movementRowsPerPage;
+    return filteredMovements.slice(start, start + movementRowsPerPage);
+  }, [filteredMovements, movementPage, movementRowsPerPage]);
 
   const movementCountsByDate = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -840,6 +853,127 @@ export function CashFlowLiquidityTab() {
             </TableFooter>
           </Table>
         </TableContainer>
+      </Paper>
+
+      {/* 6. INDIVIDUAL WALLET MOVEMENT LEDGER */}
+      <Paper
+        elevation={0}
+        sx={{
+          p: 3,
+          borderRadius: 3,
+          border: '1px solid',
+          borderColor: 'divider',
+        }}
+      >
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <ReceiptLongIcon sx={{ color: '#0284C7' }} />
+            <Box>
+              <Typography variant="subtitle1" sx={{ fontWeight: 700 }}>
+                Wallet Movement Ledger
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Individual cash, bank, and eSewa ledger entries including purchase return refunds
+              </Typography>
+            </Box>
+          </Box>
+
+          <TextField
+            select
+            size="small"
+            label="Entry Type"
+            value={movementTypeFilter}
+            onChange={(e) => {
+              setMovementTypeFilter(e.target.value);
+              setMovementPage(0);
+            }}
+            sx={{ minWidth: 190 }}
+          >
+            <MenuItem value="all">All Entries ({movements.length})</MenuItem>
+            <MenuItem value="purchase_return">Purchase Return Refund</MenuItem>
+            <MenuItem value="sale">Sale</MenuItem>
+            <MenuItem value="po_payment">PO Payment</MenuItem>
+            <MenuItem value="expense">Expense</MenuItem>
+            <MenuItem value="transfer">Transfer</MenuItem>
+            <MenuItem value="adjustment">Adjustment</MenuItem>
+          </TextField>
+        </Box>
+
+        <TableContainer>
+          <Table size="small">
+            <TableHead>
+              <TableRow>
+                <TableCell sx={{ fontWeight: 700 }}>Date</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Wallet</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Type</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Dir</TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>Amount</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Remarks</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>By</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {pagedMovements.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={7} align="center" sx={{ py: 3, color: 'text.secondary' }}>
+                    No wallet movements match this filter.
+                  </TableCell>
+                </TableRow>
+              ) : (
+                pagedMovements.map((m) => {
+                  const et = m.entryType ?? m.entry_type ?? '';
+                  const isIn = m.direction === 'in';
+                  return (
+                    <TableRow key={m.id || `${m.date}-${m.wallet}-${et}-${m.amount}`} hover>
+                      <TableCell sx={{ whiteSpace: 'nowrap' }}>{m.date}</TableCell>
+                      <TableCell>{walletLabel(m.wallet)}</TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={et === 'purchase_return' ? 'Purchase Return' : et.replace('_', ' ')}
+                          variant="outlined"
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Chip
+                          size="small"
+                          label={isIn ? 'IN' : 'OUT'}
+                          color={isIn ? 'success' : 'error'}
+                        />
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{
+                          fontWeight: 700,
+                          fontVariantNumeric: 'tabular-nums',
+                          color: isIn ? '#10B981' : '#F43F5E',
+                        }}
+                      >
+                        {isIn ? `+${formatCurrency(m.amount)}` : `-${formatCurrency(m.amount)}`}
+                      </TableCell>
+                      <TableCell>{m.remarks || '—'}</TableCell>
+                      <TableCell>{m.createdBy ?? m.created_by ?? '—'}</TableCell>
+                    </TableRow>
+                  );
+                })
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        {filteredMovements.length > movementRowsPerPage && (
+          <TablePagination
+            component="div"
+            count={filteredMovements.length}
+            page={movementPage}
+            onPageChange={(_, p) => setMovementPage(p)}
+            rowsPerPage={movementRowsPerPage}
+            onRowsPerPageChange={(e) => {
+              setMovementRowsPerPage(parseInt(e.target.value, 10));
+              setMovementPage(0);
+            }}
+            rowsPerPageOptions={[15, 25, 50]}
+          />
+        )}
       </Paper>
     </Box>
   );

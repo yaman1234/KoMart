@@ -466,6 +466,7 @@ class SupplierLedgerRow(BaseModel):
 class PurchaseReturnRow(BaseModel):
     return_id: str
     return_number: str
+    return_mode: str = ""
     order_number: str = ""
     supplier_id: str
     supplier_name: str
@@ -475,6 +476,7 @@ class PurchaseReturnRow(BaseModel):
     amount_received: float
     write_off_amount: float
     pending_receivable: float
+    reason: str = ""
     status: str
     settlement_type: str
 
@@ -493,6 +495,8 @@ class PurchasingPayablesReport(BaseModel):
     total_purchase_returns_value: float = 0.0
     total_return_refunds_received: float = 0.0
     total_supplier_receivables: float = 0.0
+    returns_by_reason: dict[str, float] = Field(default_factory=dict)
+    returns_by_settlement: dict[str, float] = Field(default_factory=dict)
     returns_ledger: list[PurchaseReturnRow] = Field(default_factory=list)
 
 

@@ -800,6 +800,7 @@ export function PurchaseOrderDetailPage() {
               {returns.map((ret) => (
                 <Box
                   key={ret.id}
+                  onClick={() => navigate(`/purchase-returns?search=${encodeURIComponent(ret.returnNumber)}`)}
                   sx={{
                     display: 'flex',
                     justifyContent: 'space-between',
@@ -807,6 +808,8 @@ export function PurchaseOrderDetailPage() {
                     py: 0.75,
                     borderBottom: 1,
                     borderColor: 'divider',
+                    cursor: 'pointer',
+                    '&:hover': { bgcolor: 'action.hover' },
                   }}
                 >
                   <Box>

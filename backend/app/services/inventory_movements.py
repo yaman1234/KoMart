@@ -255,22 +255,62 @@ async def product_ids_for_search(search: str) -> list[str] | None:
     return [str(p.id) for p in products]
 
 
+async def movement_search_filter(search: str) -> dict | None:
+    """Build a MongoDB `$or` filter matching product name/SKU, reference numbers, or reason."""
+    q = search.strip()
+    if not q:
+        return None
+    regex = {"$regex": q, "$options": "i"}
+    clauses: list[dict] = [{"reason": regex}]
+
+    product_ids = await product_ids_for_search(q)
+    if product_ids:
+        clauses.append({"product_id": {"$in": product_ids}})
+
+    pr_docs = await PurchaseReturn.find({"return_number": regex}).to_list()
+    if pr_docs:
+        clauses.append({
+            "reference_type": "purchase_return",
+            "reference_id": {"$in": [str(d.id) for d in pr_docs]},
+        })
+
+    po_docs = await PurchaseOrder.find({"order_number": regex}).to_list()
+    if po_docs:
+        clauses.append({
+            "reference_type": "purchase_order",
+            "reference_id": {"$in": [str(d.id) for d in po_docs]},
+        })
+
+    txn_docs = await Transaction.find({"transaction_number": regex}).to_list()
+    if txn_docs:
+        clauses.append({
+            "reference_type": "sale",
+            "reference_id": {"$in": [str(d.id) for d in txn_docs]},
+        })
+
+    return {"$or": clauses}
+
+
 def parse_movement_date_filters(
     start_date: str,
     end_date: str,
 ) -> dict[str, datetime]:
+    from app.services.time_nepal import ensure_utc, npt_day_end_utc, npt_day_start_utc
+
     filters: dict[str, datetime] = {}
     if start_date:
-        start = datetime.fromisoformat(start_date)
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=timezone.utc)
-        filters["$gte"] = start
+        raw = start_date.strip()
+        if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+            filters["$gte"] = npt_day_start_utc(raw)
+        else:
+            filters["$gte"] = ensure_utc(datetime.fromisoformat(raw))
     if end_date:
-        end = datetime.fromisoformat(end_date)
-        if end.tzinfo is None:
-            end = end.replace(tzinfo=timezone.utc)
-        end = end.replace(hour=23, minute=59, second=59)
-        filters["$lte"] = end
+        raw = end_date.strip()
+        if len(raw) == 10 and raw[4] == "-" and raw[7] == "-":
+            filters["$lte"] = npt_day_end_utc(raw)
+        else:
+            end = ensure_utc(datetime.fromisoformat(raw))
+            filters["$lte"] = end
     return filters
 
 
