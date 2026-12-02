@@ -12,17 +12,17 @@
   to     = "/index.html"
   status = 200
 
-# ── Production (main branch -> Vercel Backend) ──
+# ── Production (main branch -> Render Backend) ──
 [context.production.environment]
   VITE_APP_ENV = "production"
-  VITE_API_BASE_URL = "https://ko-mart.vercel.app/api/v1"
-  BACKEND_PROXY_URL = "https://ko-mart.vercel.app"
-
-# ── UAT branch deploy (Render Backend) ──
-[context.uat.environment]
-  VITE_APP_ENV = "uat"
   VITE_API_BASE_URL = "https://komart.onrender.com/api/v1"
   BACKEND_PROXY_URL = "https://komart.onrender.com"
+
+# ── UAT branch deploy (Vercel Backend) ──
+[context.uat.environment]
+  VITE_APP_ENV = "uat"
+  VITE_API_BASE_URL = "https://ko-mart.vercel.app/api/v1"
+  BACKEND_PROXY_URL = "https://ko-mart.vercel.app"
 
 # ── Other branch deploys (Render Backend) ──
 [context.branch-deploy.environment]
