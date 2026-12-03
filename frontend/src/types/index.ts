@@ -5069,7 +5069,13 @@ export interface StockCountItem {
 
   unitCost: number;
 
+  sellingPrice: number;
 
+  packSellingPrice: number;
+
+  unitsPerBuyUom: number;
+
+  sellMode: string;
 
   snapshotQty: number;   // -1 means hidden (blind mode)
 

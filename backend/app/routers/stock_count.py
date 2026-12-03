@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 
 from app.auth.dependencies import get_current_user, require_manager_or_above
 from app.models.audit_log import AuditModule
+from app.models.product import Product
 from app.models.stock_count import StockCount, StockCountStatus
 from app.models.user import User, UserRole
 from app.schemas.stock_count import (
@@ -43,6 +44,10 @@ def _item_resp(item) -> dict:
         "uom": item.uom,
         "image_url": item.image_url,
         "unit_cost": item.unit_cost,
+        "selling_price": item.selling_price,
+        "pack_selling_price": item.pack_selling_price,
+        "units_per_buy_uom": item.units_per_buy_uom,
+        "sell_mode": item.sell_mode,
         "snapshot_qty": item.snapshot_qty,
         "units_sold_in_window": item.units_sold_in_window,
         "adjusted_snapshot_qty": item.adjusted_snapshot_qty,
@@ -60,7 +65,29 @@ def _item_resp(item) -> dict:
     }
 
 
-def _sc_response(sc: StockCount, current_user: User | None = None) -> StockCountResponse:
+async def _backfill_legacy_sell_snapshot(sc: StockCount) -> StockCount:
+    """Counts created before the sell-price snapshot: fill it from live products (in memory)."""
+    legacy = [i for i in sc.items if not i.sell_mode]
+    if not legacy:
+        return sc
+    from beanie import PydanticObjectId
+    pids = [PydanticObjectId(i.product_id) for i in legacy]
+    products = await Product.find({"_id": {"$in": pids}}).to_list()
+    by_id = {str(p.id): p for p in products}
+    for item in legacy:
+        p = by_id.get(item.product_id)
+        if not p:
+            continue
+        item.selling_price = getattr(p, "selling_price", 0.0) or 0.0
+        item.pack_selling_price = getattr(p, "pack_selling_price", 0.0) or 0.0
+        item.units_per_buy_uom = getattr(p, "units_per_buy_uom", 1) or 1
+        mode = getattr(p, "sell_mode", None)
+        item.sell_mode = mode.value if hasattr(mode, "value") else str(mode or "unit")
+    return sc
+
+
+async def _sc_response(sc: StockCount, current_user: User | None = None) -> StockCountResponse:
+    sc = await _backfill_legacy_sell_snapshot(sc)
     # In blind mode, hide snapshot_qty from non-managers
     is_manager = current_user and current_user.role in (UserRole.admin, UserRole.manager)
     items = []
@@ -196,7 +223,7 @@ async def create_count(
         entity_id=str(sc.id),
         new={"count_number": sc.count_number, "count_type": sc.count_type.value},
     )
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.get("/{sc_id}", response_model=StockCountResponse)
@@ -205,7 +232,7 @@ async def get_count(
     current_user: User = Depends(get_current_user),
 ):
     sc = await _get_sc(sc_id)
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/count-item", response_model=StockCountResponse)
@@ -216,7 +243,7 @@ async def count_item(
 ):
     sc = await _get_sc(sc_id)
     sc = await record_count(sc, body.product_id, body.physical_qty, current_user)
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/count-items", response_model=StockCountResponse)
@@ -228,7 +255,7 @@ async def count_items_bulk(
     sc = await _get_sc(sc_id)
     updates = [{"product_id": u.product_id, "physical_qty": u.physical_qty} for u in body]
     sc = await bulk_record_count(sc, updates, current_user)
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/submit", response_model=StockCountResponse)
@@ -248,7 +275,7 @@ async def submit(
         entity_id=sc_id,
         new={"count_number": sc.count_number},
     )
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/request-recount", response_model=StockCountResponse)
@@ -268,7 +295,7 @@ async def req_recount(
         entity_type="stock_count",
         entity_id=sc_id,
     )
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/recount-item", response_model=StockCountResponse)
@@ -279,7 +306,7 @@ async def recount_item(
 ):
     sc = await _get_sc(sc_id)
     sc = await record_recount(sc, body.product_id, body.recount_qty, current_user)
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/variance-reason", response_model=StockCountResponse)
@@ -292,7 +319,7 @@ async def variance_reason(
     sc = await set_variance_reason(
         sc, body.product_id, body.reason, body.reason_note, body.final_qty, current_user
     )
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/approve", response_model=StockCountResponse)
@@ -313,7 +340,7 @@ async def approve(
         entity_id=sc_id,
         new={"count_number": sc.count_number, "net_variance": sc.net_variance_value},
     )
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)
 
 
 @router.post("/{sc_id}/cancel", response_model=StockCountResponse)
@@ -333,4 +360,4 @@ async def cancel(
         entity_type="stock_count",
         entity_id=sc_id,
     )
-    return _sc_response(sc, current_user)
+    return await _sc_response(sc, current_user)

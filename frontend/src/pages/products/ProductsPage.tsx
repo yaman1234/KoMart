@@ -26,6 +26,7 @@ import TableRowsIcon from '@mui/icons-material/TableRows';
 import ArrowUpwardIcon from '@mui/icons-material/ArrowUpward';
 import ArrowDownwardIcon from '@mui/icons-material/ArrowDownward';
 import LocalOfferOutlinedIcon from '@mui/icons-material/LocalOfferOutlined';
+import AllInboxOutlinedIcon from '@mui/icons-material/AllInboxOutlined';
 import { useNavigate } from 'react-router-dom';
 import { PageHeader } from '@/components/common/PageHeader';
 import { SearchBar } from '@/components/common/SearchBar';
@@ -43,7 +44,8 @@ import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useAuthStore } from '@/store';
 import type { Product, ProductStatus } from '@/types';
 import { ProductSheetView } from '@/pages/products/components/ProductSheetView';
-import { filterByStock, type StockFilter } from '@/pages/products/productStockFilter';
+import { filterByStock, filterBySellAs, filterByConversion, effectiveSellMode, type StockFilter, type SellAsFilter } from '@/pages/products/productStockFilter';
+import { sellAsLabel } from '@/pages/purchase-orders/poTerminology';
 import { exportProductsToExcel } from '@/pages/products/exportProductsExcel';
 import { showApiError, showSuccess, showWarning } from '@/utils/toast';
 import {
@@ -77,6 +79,13 @@ const ProductGridCard = memo(function ProductGridCard({ product, discountLabel, 
       : product.stock <= product.lowStockThreshold
         ? `Low: ${product.stock}`
         : String(product.stock);
+  const sellAs = effectiveSellMode(product);
+  const unitsPerPack = Math.max(1, Math.floor(Number(product.unitsPerBuyUom) || 1));
+  const usesConversion = unitsPerPack > 1;
+  const sellAsChipLabel = usesConversion
+    ? `${sellAsLabel(product.sellMode, unitsPerPack)} · ${unitsPerPack}/pack`
+    : sellAsLabel(product.sellMode, unitsPerPack);
+  const sellAsColor = sellAs === 'unit' ? 'primary' : sellAs === 'both' ? 'secondary' : 'default';
 
   return (
     <Card sx={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -136,6 +145,14 @@ const ProductGridCard = memo(function ProductGridCard({ product, discountLabel, 
               sx={{ mb: 0.75, ml: product.category ? 0.5 : 0, height: 20, fontSize: '0.65rem' }}
             />
           )}
+          <Chip
+            label={sellAsChipLabel}
+            size="small"
+            color={sellAsColor}
+            variant="outlined"
+            title={`Sell as: ${sellAsChipLabel}`}
+            sx={{ height: 20, fontSize: '0.65rem', fontWeight: 600, mb: 0.5 }}
+          />
           <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 0.5, mt: 0.5, minWidth: 0 }}>
             <Box sx={{ minWidth: 0, overflow: 'hidden', flex: '1 1 auto' }}>
               {discountAmount && discountAmount > 0 ? (
@@ -195,6 +212,8 @@ export function ProductsPage() {
       category: stringParam(''),
       supplierId: stringParam(''),
       stockFilter: enumParam(['', 'low', 'out', 'in'] as const, ''),
+      sellAsFilter: enumParam(['', 'piece', 'unit', 'both'] as const, '', 'sellAs'),
+      conversionOnly: booleanParam(false),
       offerOnly: booleanParam(false),
       statusFilter: enumParam(['', 'active', 'seasonal', 'discontinued'] as const, '', 'status'),
       sortBy: enumParam(['', 'name', 'sku', 'sellingPrice', 'createdAt'] as const, ''),
@@ -210,6 +229,8 @@ export function ProductsPage() {
     category,
     supplierId,
     stockFilter,
+    sellAsFilter,
+    conversionOnly,
     offerOnly,
     statusFilter,
     sortBy,
@@ -284,37 +305,42 @@ export function ProductsPage() {
   // ── Flatten infinite pages for grid ─────────────────────────────────────────
   const allGridProducts = infiniteData?.pages.flatMap((p) => p.data) ?? [];
   const stockFilteredGrid = filterByStock(allGridProducts, stockFilter);
+  const sellAsFilteredGrid = filterBySellAs(stockFilteredGrid, sellAsFilter);
+  const conversionFilteredGrid = filterByConversion(sellAsFilteredGrid, conversionOnly);
 
   // ── Sheet products (paged) ──────────────────────────────────────────────────
   const listProductsRaw = pagedData?.data ?? [];
 
   const discountMap = useMemo(
     () => buildProductDiscountMap(
-      viewMode === 'grid' ? stockFilteredGrid : listProductsRaw,
+      viewMode === 'grid' ? conversionFilteredGrid : listProductsRaw,
       discountRules,
     ),
-    [viewMode, stockFilteredGrid, listProductsRaw, discountRules],
+    [viewMode, conversionFilteredGrid, listProductsRaw, discountRules],
   );
 
   const discountAmountMap = useMemo(() => {
     const map = new Map<string, number>();
-    const source = viewMode === 'grid' ? stockFilteredGrid : listProductsRaw;
+    const source = viewMode === 'grid' ? conversionFilteredGrid : listProductsRaw;
     for (const p of source) {
       const amt = getProductDiscountAmount(p, p.sellingPrice, discountRules);
       if (amt != null && amt > 0) map.set(p.id, amt);
     }
     return map;
-  }, [viewMode, stockFilteredGrid, listProductsRaw, discountRules]);
+  }, [viewMode, conversionFilteredGrid, listProductsRaw, discountRules]);
 
   const filteredGridProducts = useMemo(
-    () => (offerOnly ? stockFilteredGrid.filter((p) => discountMap.has(p.id)) : stockFilteredGrid),
-    [offerOnly, stockFilteredGrid, discountMap],
+    () => (offerOnly ? conversionFilteredGrid.filter((p) => discountMap.has(p.id)) : conversionFilteredGrid),
+    [offerOnly, conversionFilteredGrid, discountMap],
   );
 
-  const listProducts = useMemo(
-    () => (offerOnly ? listProductsRaw.filter((p) => discountMap.has(p.id)) : listProductsRaw),
-    [offerOnly, listProductsRaw, discountMap],
-  );
+  const listProducts = useMemo(() => {
+    const sellAsAndConversion = filterByConversion(
+      filterBySellAs(listProductsRaw, sellAsFilter),
+      conversionOnly,
+    );
+    return offerOnly ? sellAsAndConversion.filter((p) => discountMap.has(p.id)) : sellAsAndConversion;
+  }, [offerOnly, listProductsRaw, sellAsFilter, conversionOnly, discountMap]);
 
   // ── IntersectionObserver sentinel ───────────────────────────────────────────
   useEffect(() => {
@@ -355,7 +381,10 @@ export function ProductsPage() {
         pageNum += 1;
       } while (pageNum <= totalPages);
 
-      const filtered = filterByStock(all, stockFilter);
+      const filtered = filterByConversion(
+        filterBySellAs(filterByStock(all, stockFilter), sellAsFilter),
+        conversionOnly,
+      );
       const { count, skippedEmbeddedImages } = exportProductsToExcel(filtered);
       showSuccess(
         `Exported ${count} product${count === 1 ? '' : 's'} `
@@ -469,6 +498,21 @@ export function ProductsPage() {
           </Select>
         </FormControl>
 
+        {/* Sell-as filter (pack / piece) */}
+        <FormControl size="small" sx={{ flex: { xs: '1 1 calc(50% - 6px)', sm: '0 0 auto' }, minWidth: { xs: 0, sm: 140 } }}>
+          <InputLabel>Sell As</InputLabel>
+          <Select
+            label="Sell As"
+            value={sellAsFilter}
+            onChange={(e) => setFilter('sellAsFilter', e.target.value as SellAsFilter)}
+          >
+            <MenuItem value="">All Sell Types</MenuItem>
+            <MenuItem value="piece">Piece only</MenuItem>
+            <MenuItem value="unit">Pack only</MenuItem>
+            <MenuItem value="both">Pack &amp; piece</MenuItem>
+          </Select>
+        </FormControl>
+
         {/* Stock status quick filter */}
         <ToggleButtonGroup
           value={stockFilter}
@@ -492,6 +536,19 @@ export function ProductsPage() {
           onClick={() => setFilter('offerOnly', !offerOnly)}
           sx={{ fontWeight: 600, cursor: 'pointer' }}
         />
+
+        {/* Conversion quick filter — products that use a pack↔piece conversion */}
+        <Tooltip title="Only products that use a pack ↔ piece conversion (Per pack > 1)">
+          <Chip
+            icon={<AllInboxOutlinedIcon sx={{ fontSize: '1rem !important' }} />}
+            label="Conversion"
+            size="small"
+            variant={conversionOnly ? 'filled' : 'outlined'}
+            color={conversionOnly ? 'primary' : 'default'}
+            onClick={() => setFilter('conversionOnly', !conversionOnly)}
+            sx={{ fontWeight: 600, cursor: 'pointer' }}
+          />
+        </Tooltip>
 
         {/* Newest products */}
         <ToggleButton
