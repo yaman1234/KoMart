@@ -17,13 +17,15 @@ import Brightness4Icon from '@mui/icons-material/Brightness4';
 import Brightness7Icon from '@mui/icons-material/Brightness7';
 import HomeIcon from '@mui/icons-material/Home';
 import NotificationsIcon from '@mui/icons-material/Notifications';
-import { useState } from 'react';
+import SearchIcon from '@mui/icons-material/Search';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore, useThemeStore, useUIStore } from '@/store';
 import { authService } from '@/services';
 import { showSuccess } from '@/utils/toast';
 import { useNotifications, useMarkNotificationRead, useMarkAllNotificationsRead } from '@/hooks/useNotifications';
 import { NotificationPanel } from '@/components/common/NotificationPanel';
+import { SearchCommandPalette } from '@/components/common/SearchCommandPalette';
 import { TopBarAttendanceWidget } from '@/components/attendance/TopBarAttendanceWidget';
 import { TopBarChecklistWidget } from '@/components/checklists/TopBarChecklistWidget';
 import { getInitials } from '@/utils';
@@ -48,6 +50,22 @@ export function TopBar({ title }: TopBarProps) {
   const markReadMutation = useMarkNotificationRead();
   const markAllMutation = useMarkAllNotificationsRead();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+
+  // Ctrl+K (or Cmd+K) opens search; ESC closes it (handled by the palette/dialog)
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -83,6 +101,46 @@ export function TopBar({ title }: TopBarProps) {
           )}
 
           <Box sx={{ flex: 1, minWidth: 0 }} />
+
+          {/* Search trigger (Ctrl+K) */}
+          <Tooltip title="Search pages and actions (Ctrl+K)">
+            {isMobile ? (
+              <IconButton onClick={openSearch} color="primary" aria-label="Search pages (Ctrl+K)" size="small">
+                <SearchIcon />
+              </IconButton>
+            ) : (
+              <Button
+                onClick={openSearch}
+                variant="outlined"
+                size="small"
+                startIcon={<SearchIcon />}
+                sx={{
+                  textTransform: 'none',
+                  color: 'text.secondary',
+                  borderColor: 'divider',
+                  mr: 0.5,
+                }}
+              >
+                Search Pages  and actions
+                <Typography
+                  variant="caption"
+                  component="kbd"
+                  sx={{
+                    ml: 0.75,
+                    px: 0.5,
+                    fontSize: '0.65rem',
+                    fontFamily: 'inherit',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    borderRadius: 0.75,
+                    color: 'text.secondary',
+                  }}
+                >
+                  Ctrl K
+                </Typography>
+              </Button>
+            )}
+          </Tooltip>
 
           <TopBarAttendanceWidget />
           <TopBarChecklistWidget />
@@ -148,6 +206,8 @@ export function TopBar({ title }: TopBarProps) {
           </Menu>
         </Toolbar>
       </AppBar>
+
+      <SearchCommandPalette open={searchOpen} onClose={closeSearch} />
 
       <NotificationPanel
         open={notificationPanelOpen}

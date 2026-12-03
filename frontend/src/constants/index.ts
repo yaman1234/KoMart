@@ -41,24 +41,30 @@ export const TAX_RATE = 13;
 export const LOYALTY_POINTS_PER_100 = 1;
 
 export const NAV_ITEMS = [
-  { label: 'Dashboard', path: '/dashboard', icon: 'Dashboard', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'POS', path: '/pos', icon: 'PointOfSale', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'Sales', path: '/sales', icon: 'ReceiptLong', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'Products', path: '/products', icon: 'Inventory2', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'Inventory', path: '/inventory', icon: 'Warehouse', roles: ['admin', 'manager'] },
-  { label: 'Stock Count', path: '/stock-count', icon: 'FactCheck', roles: ['admin', 'manager'] },
-  { label: 'Suppliers', path: '/suppliers', icon: 'LocalShipping', roles: ['admin', 'manager'] },
-  { label: 'Purchase Orders', path: '/purchase-orders', icon: 'Receipt', roles: ['admin', 'manager'] },
-  { label: 'Purchase Returns', path: '/purchase-returns', icon: 'AssignmentReturn', roles: ['admin', 'manager'] },
-  { label: 'Expenses', path: '/expenses', icon: 'AccountBalance', roles: ['admin', 'manager'] },
-  { label: 'Accounts', path: '/accounts', icon: 'AccountBalanceWallet', roles: ['admin', 'manager'] },
-  { label: 'Reconciliation', path: '/reconciliation', icon: 'Balance', roles: ['admin', 'manager'] },
-  { label: 'Customers', path: '/customers', icon: 'People', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'Attendance', path: '/attendance', icon: 'PunchClock', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'Checklists', path: '/checklists', icon: 'AssignmentTurnedIn', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'Reports', path: '/reports', icon: 'Assessment', roles: ['admin', 'manager'] },
-  { label: 'Notifications', path: '/notifications', icon: 'Notifications', roles: ['admin', 'manager', 'cashier'] },
-  { label: 'Settings', path: '/settings', icon: 'Settings', roles: ['admin', 'manager'] },
+  // Core
+  { group: 'Core', label: 'Dashboard', path: '/dashboard', icon: 'Dashboard', roles: ['admin', 'manager', 'cashier'] },
+  { group: 'Core', label: 'POS', path: '/pos', icon: 'PointOfSale', roles: ['admin', 'manager', 'cashier'] },
+  { group: 'Core', label: 'Sales', path: '/sales', icon: 'ReceiptLong', roles: ['admin', 'manager', 'cashier'] },
+  { group: 'Core', label: 'Customers', path: '/customers', icon: 'People', roles: ['admin', 'manager', 'cashier'] },
+  // Catalogue & Stock
+  { group: 'Catalogue & Stock', label: 'Products', path: '/products', icon: 'Inventory2', roles: ['admin', 'manager', 'cashier'] },
+  { group: 'Catalogue & Stock', label: 'Inventory', path: '/inventory', icon: 'Warehouse', roles: ['admin', 'manager'] },
+  { group: 'Catalogue & Stock', label: 'Stock Count', path: '/stock-count', icon: 'FactCheck', roles: ['admin', 'manager'] },
+  // Procurement
+  { group: 'Procurement', label: 'Suppliers', path: '/suppliers', icon: 'LocalShipping', roles: ['admin', 'manager'] },
+  { group: 'Procurement', label: 'Purchase Orders', path: '/purchase-orders', icon: 'Receipt', roles: ['admin', 'manager'] },
+  { group: 'Procurement', label: 'Purchase Returns', path: '/purchase-returns', icon: 'AssignmentReturn', roles: ['admin', 'manager'] },
+  // Finance
+  { group: 'Finance', label: 'Expenses', path: '/expenses', icon: 'AccountBalance', roles: ['admin', 'manager'] },
+  { group: 'Finance', label: 'Accounts', path: '/accounts', icon: 'AccountBalanceWallet', roles: ['admin', 'manager'] },
+  { group: 'Finance', label: 'Reconciliation', path: '/reconciliation', icon: 'Balance', roles: ['admin', 'manager'] },
+  // Operations
+  { group: 'Operations', label: 'Attendance', path: '/attendance', icon: 'PunchClock', roles: ['admin', 'manager', 'cashier'] },
+  { group: 'Operations', label: 'Checklists', path: '/checklists', icon: 'AssignmentTurnedIn', roles: ['admin', 'manager', 'cashier'] },
+  // Admin
+  { group: 'Admin', label: 'Reports', path: '/reports', icon: 'Assessment', roles: ['admin', 'manager'] },
+  { group: 'Admin', label: 'Notifications', path: '/notifications', icon: 'Notifications', roles: ['admin', 'manager', 'cashier'] },
+  { group: 'Admin', label: 'Settings', path: '/settings', icon: 'Settings', roles: ['admin', 'manager'] },
 ] as const;
 
 export const SELL_MODE_OPTIONS = [

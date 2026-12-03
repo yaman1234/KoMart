@@ -1,4 +1,5 @@
 import { Box, Typography, useTheme } from '@mui/material';
+import TablePagination from '@mui/material/TablePagination';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import WarningAmberIcon from '@mui/icons-material/WarningAmber';
 import { Chip } from '@mui/material';
@@ -45,9 +46,22 @@ export function LineRow({
   );
 }
 
-// Placeholder export so CashReconciliationPanel import doesn't break
+// Description / Amount / Subtotal column header used by reconciliation panels
 export function ColHeader() {
-  return null;
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+  const divider = `2px solid ${isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.13)'}`;
+  return (
+    <Box sx={{ display: 'flex', alignItems: 'center', mb: 1, pb: 0.75, borderBottom: divider }}>
+      <Typography variant="caption" sx={{ flex: 1, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'text.secondary' }}>Description</Typography>
+      <Box sx={{ borderLeft: divider, pl: 1.5, pr: 0.5, minWidth: 95, textAlign: 'right' }}>
+        <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'text.secondary' }}>Amount</Typography>
+      </Box>
+      <Box sx={{ borderLeft: divider, pl: 1.5, minWidth: 105, textAlign: 'right' }}>
+        <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'text.secondary' }}>Subtotal</Typography>
+      </Box>
+    </Box>
+  );
 }
 
 export function StatusChip({ difference }: { difference: number }) {
@@ -84,5 +98,42 @@ export function SectionHeader({ title, action }: { title: string; action?: React
       </Typography>
       {action}
     </Box>
+  );
+}
+
+// 1-based (backend) page state, rendered via MUI's 0-based TablePagination
+export function HistoryPagination({
+  total,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  total: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+}) {
+  return (
+    <TablePagination
+      component="div"
+      count={total}
+      page={page - 1}
+      rowsPerPage={pageSize}
+      rowsPerPageOptions={[10, 25, 50, 100]}
+      onPageChange={(_, p) => onPageChange(p + 1)}
+      onRowsPerPageChange={(e) => onPageSizeChange(Number((e.target as HTMLInputElement).value))}
+      sx={{
+        '& .MuiTablePagination-toolbar': {
+          flexWrap: 'wrap',
+          justifyContent: { xs: 'center', sm: 'flex-end' },
+          minHeight: { xs: 48, sm: 52 },
+        },
+        '& .MuiTablePagination-spacer': {
+          display: { xs: 'none', sm: 'block' },
+        },
+      }}
+    />
   );
 }
