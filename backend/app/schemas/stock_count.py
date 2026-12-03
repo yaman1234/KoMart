@@ -45,6 +45,10 @@ class StockCountItemResponse(BaseModel):
     uom: str
     image_url: str
     unit_cost: float
+    selling_price: float
+    pack_selling_price: float
+    units_per_buy_uom: int
+    sell_mode: str
     snapshot_qty: int
     units_sold_in_window: int
     adjusted_snapshot_qty: Optional[int]

@@ -38,6 +38,11 @@ class StockCountItem(BaseModel):
     uom: str = ""
     image_url: str = ""
     unit_cost: float = 0.0
+    # sell snapshot (frozen at count start; "" sell_mode marks legacy rows)
+    selling_price: float = 0.0
+    pack_selling_price: float = 0.0
+    units_per_buy_uom: int = 1
+    sell_mode: str = ""
     snapshot_qty: int = 0          # frozen at count start
     units_sold_in_window: int = 0  # sales between snapshot and counted_at
     adjusted_snapshot_qty: Optional[int] = None  # snapshot - units_sold_in_window
