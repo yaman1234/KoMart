@@ -516,6 +516,19 @@ export function PurchaseReturnDetailDialog({
               Supplier
             </Button>
           ) : null}
+          {detail.returnNumber && (
+            <Button
+              size="small"
+              onClick={() =>
+                window.open(
+                  `/inventory?tab=movements&search=${encodeURIComponent(detail.returnNumber)}&movementType=purchase_return`,
+                  '_blank',
+                )
+              }
+            >
+              Stock Movements
+            </Button>
+          )}
         </Stack>
 
         <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>

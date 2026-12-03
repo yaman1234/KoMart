@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { Box, Chip, Collapse, IconButton, Paper, Tooltip, Typography } from '@mui/material';
+import { Box, Chip, Collapse, Paper, Typography } from '@mui/material';
 import HistoryIcon from '@mui/icons-material/History';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { DataTable, type Column } from '@/components/tables/DataTable';
 import { AuditLogDetailDialog } from '@/components/common/AuditLogDetailDialog';
@@ -65,6 +64,7 @@ export function EntityAuditLog({ entityId, module, collapsible = false }: Props)
   return (
     <Paper variant="outlined" sx={{ mt: 3 }}>
       <Box
+        onClick={collapsible ? () => setGridOpen((open) => !open) : undefined}
         sx={{
           px: 2,
           py: 1.5,
@@ -73,6 +73,9 @@ export function EntityAuditLog({ entityId, module, collapsible = false }: Props)
           gap: 1,
           background: 'linear-gradient(135deg, #7c3aed 0%, #4f46e5 60%, #3b82f6 100%)',
           borderRadius: '4px 4px 0 0',
+          cursor: collapsible ? 'pointer' : 'default',
+          userSelect: 'none',
+          '&:hover': collapsible ? { filter: 'brightness(1.08)' } : undefined,
         }}
       >
         <HistoryIcon fontSize="small" sx={{ color: 'rgba(255,255,255,0.85)' }} />
@@ -91,19 +94,30 @@ export function EntityAuditLog({ entityId, module, collapsible = false }: Props)
             fontWeight: 600,
           }}
         />
+        {(data?.total ?? 0) > 0 && (
+          <Chip
+            label={`${data?.total} ${data?.total === 1 ? 'entry' : 'entries'}`}
+            size="small"
+            sx={{
+              height: 20,
+              fontSize: '0.7rem',
+              bgcolor: 'rgba(255,255,255,0.18)',
+              color: '#fff',
+              border: '1px solid rgba(255,255,255,0.35)',
+              fontWeight: 600,
+            }}
+          />
+        )}
         {collapsible && (
-          <Tooltip title={gridOpen ? 'Collapse activity grid' : 'Expand activity grid'}>
-            <IconButton
-              size="small"
-              aria-label={gridOpen ? 'Collapse activity grid' : 'Expand activity grid'}
-              aria-expanded={gridOpen}
-              aria-controls="entity-audit-log-grid"
-              onClick={() => setGridOpen((open) => !open)}
-              sx={{ ml: 'auto', color: '#fff' }}
-            >
-              {gridOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-            </IconButton>
-          </Tooltip>
+          <ExpandMoreIcon
+            sx={{
+              ml: 'auto',
+              color: '#fff',
+              fontSize: 20,
+              transition: 'transform 0.2s',
+              transform: gridOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+            }}
+          />
         )}
       </Box>
 

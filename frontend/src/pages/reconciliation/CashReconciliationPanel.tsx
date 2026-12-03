@@ -21,7 +21,7 @@ import { useFormatDate } from '@/hooks/useFormatDate';
 import { getErrorMessage } from '@/services/apiClient';
 import { showSuccess } from '@/utils/toast';
 import type { CashReconciliation } from '@/types';
-import { todayIso, shiftDate, LineRow, ColHeader, StatusChip, SectionHeader } from './shared';
+import { todayIso, shiftDate, LineRow, ColHeader, StatusChip, SectionHeader, HistoryPagination } from './shared';
 
 const DENOMINATIONS = [1000, 500, 100, 50, 20, 10, 5, 2, 1];
 
@@ -441,7 +441,7 @@ function CashEntryTab({ onSaved }: { onSaved: () => void }) {
             <Box sx={{ p: 1.5 }}>
               <ColHeader />
               <Box sx={sectionBox(sectionBg.opening, sectionBg.openingBorder)}>
-                <LineRow label="Opening Cash (A)" value={opening} bold subtotal={opening} />
+                <LineRow label="Opening Cash (A)" value={opening} subtotal={opening} />
               </Box>
               <Box sx={sectionBox(sectionBg.inflow, sectionBg.inflowBorder)}>
                 <Typography variant="caption" color="success.main" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, display: 'block', mb: 0.75 }}>Inflows</Typography>
@@ -469,24 +469,24 @@ function CashEntryTab({ onSaved }: { onSaved: () => void }) {
             <Box sx={{ p: 1.5 }}>
               <ColHeader />
               <Box sx={sectionBox(sectionBg.opening, sectionBg.openingBorder)}>
-                <LineRow label="Actual Closing Cash (Physical Count)" value={null} bold subtotal={actualVal} />
+                <LineRow label="Actual Closing Cash (Physical Count)" value={actualVal} bold />
               </Box>
               <Box sx={sectionBox(sectionBg.expected, sectionBg.expectedBorder)}>
-                <LineRow label="Expected Closing Cash" value={null} bold subtotal={expectedClosing} />
+                <LineRow label="Expected Closing Cash" value={expectedClosing} bold />
               </Box>
               <Box sx={sectionBox(sectionBg.diff, sectionBg.diffBorder, 0)}>
-                <LineRow
-                  label="Difference"
-                  value={null}
-                  bold
-                  minus={!isReconciled && difference < 0}
-                  subtotal={difference}
-                />
+                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Typography variant="body1" sx={{ fontWeight: 700 }}>Difference</Typography>
+                  <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                    <Typography variant="h6" sx={{ fontWeight: 700, color: isReconciled ? 'success.main' : difference > 0 ? 'warning.main' : 'error.main' }}>
+                      {isReconciled ? 'Rs. 0.00' : `${difference > 0 ? '+' : ''}${formatCurrency(difference)}`}
+                    </Typography>
+                    <StatusChip difference={difference} />
+                  </Box>
+                </Box>
                 {!isReconciled && (
-                  <Alert severity="warning" sx={{ mt: 1 }}>
-                    {difference > 0
-                      ? `Cash surplus of ${formatCurrency(Math.abs(difference))} — more cash than expected.`
-                      : `Cash shortage of ${formatCurrency(Math.abs(difference))} — less cash than expected.`}
+                  <Alert severity="warning" sx={{ mt: 1.5 }}>
+                    {difference > 0 ? `Cash surplus of ${formatCurrency(Math.abs(difference))} — more cash than expected.` : `Cash shortage of ${formatCurrency(Math.abs(difference))} — less cash than expected.`}
                   </Alert>
                 )}
               </Box>
@@ -502,8 +502,11 @@ function CashHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
   const formatDate = useFormatDate();
-  const { data, isLoading } = useCashReconciliationList();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const { data, isLoading } = useCashReconciliationList({ page, pageSize });
   const records = data?.data ?? [];
+  const total = data?.total ?? 0;
   const [selected, setSelected] = useState<CashReconciliation | null>(null);
 
   const colBorder = `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'}`;
@@ -519,6 +522,9 @@ function CashHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
     <Box>
       {records.length === 0 && !isLoading && (
         <Alert severity="info">No cash reconciliations saved yet. Use the Entry tab to create one.</Alert>
+      )}
+      {isLoading && (
+        <Alert severity="info">Loading cash reconciliations…</Alert>
       )}
       {selected && (
         <Box sx={{ mb: 3 }}>
@@ -547,7 +553,7 @@ function CashHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
           </Grid>
         </Box>
       )}
-      {records.length > 0 && (
+      {total > 0 && (
         <Paper variant="outlined" sx={{ overflowX: 'auto', borderRadius: 2, border: `1px solid ${isDark ? '#2A4F3F' : '#b2d8c4'}` }}>
           <Table size="small" sx={{ minWidth: 800 }}>
             <TableHead>
@@ -596,6 +602,13 @@ function CashHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
               })}
             </TableBody>
           </Table>
+          <HistoryPagination
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={p => { setPage(p); setSelected(null); }}
+            onPageSizeChange={s => { setPageSize(s); setPage(1); }}
+          />
         </Paper>
       )}
     </Box>

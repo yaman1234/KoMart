@@ -241,12 +241,16 @@ async def _insert_adjustment(
     unit_selling_price: float = 0.0,
     line_discount: float = 0.0,
     category: str = "",
+    created_at: datetime | None = None,
 ) -> StockAdjustment:
     qty_abs = abs(quantity)
     cost = unit_cost if unit_cost > 0 else product.cost_price
     extended_cost = round(qty_abs * cost, 2)
     net_unit = max(0.0, unit_selling_price - line_discount) if unit_selling_price else 0.0
     extended_revenue = round(qty_abs * net_unit, 2) if unit_selling_price else 0.0
+    kwargs: dict = {}
+    if created_at is not None:
+        kwargs["created_at"] = created_at
     adjustment = StockAdjustment(
         product_id=str(product.id),
         product_name=product.name,
@@ -267,6 +271,7 @@ async def _insert_adjustment(
         category=category or product.category,
         reason=reason,
         created_by=created_by,
+        **kwargs,
     )
     await adjustment.insert()
     return adjustment
@@ -293,6 +298,7 @@ async def log_signed_batch_moves(
     unit_selling_price: float = 0.0,
     line_discount: float = 0.0,
     category: str = "",
+    created_at: datetime | None = None,
 ) -> list[StockAdjustment]:
     """Write one ledger row per actual batch move, then assert close == on-hand."""
     rows: list[StockAdjustment] = []
@@ -316,6 +322,7 @@ async def log_signed_batch_moves(
             unit_selling_price=unit_selling_price,
             line_discount=line_discount,
             category=category,
+            created_at=created_at,
         )
         rows.append(row)
         is_last = index == len(pending) - 1
@@ -354,6 +361,7 @@ async def record_inventory_change(
     unit_selling_price: float = 0.0,
     line_discount: float = 0.0,
     category: str = "",
+    created_at: datetime | None = None,
 ) -> StockAdjustment:
     """Public helper for logging inventory changes from sales and other services."""
     if reference_type:
@@ -381,6 +389,7 @@ async def record_inventory_change(
         unit_selling_price=unit_selling_price,
         line_discount=line_discount,
         category=category,
+        created_at=created_at,
     )
 
 

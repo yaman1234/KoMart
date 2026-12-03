@@ -635,10 +635,13 @@ export function PurchasesPayablesTab() {
                 <TableCell sx={{ fontWeight: 700, width: 45 }}>#</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Return #</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Return Date</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Mode</TableCell>
+                <TableCell sx={{ fontWeight: 700 }}>Reason</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>Supplier</TableCell>
                 <TableCell sx={{ fontWeight: 700 }}>PO Reference</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>Total Value</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>Refund Received</TableCell>
+                <TableCell align="right" sx={{ fontWeight: 700 }}>Write-Off</TableCell>
                 <TableCell align="right" sx={{ fontWeight: 700 }}>Pending Refund</TableCell>
                 <TableCell align="center" sx={{ fontWeight: 700 }}>Settlement</TableCell>
                 <TableCell align="center" sx={{ fontWeight: 700 }}>Status</TableCell>
@@ -647,7 +650,7 @@ export function PurchasesPayablesTab() {
             <TableBody>
               {returnsLedger.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={10} align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                  <TableCell colSpan={13} align="center" sx={{ py: 4, color: 'text.secondary' }}>
                     No purchase return credit notes recorded in this period.
                   </TableCell>
                 </TableRow>
@@ -655,11 +658,14 @@ export function PurchasesPayablesTab() {
                 returnsLedger.map((ret, idx) => {
                   const retId = ret.returnId || ret.return_id || '';
                   const retNumber = ret.returnNumber || ret.return_number || '';
+                  const retMode = ret.returnMode || ret.return_mode || '';
+                  const retReason = ret.reason || '';
                   const retDate = ret.returnDate || ret.return_date || '';
                   const supName = ret.supplierName || ret.supplier_name || 'Vendor';
                   const poRef = ret.orderNumber || ret.order_number || '';
                   const totVal = ret.totalAmount ?? ret.total_amount ?? 0;
                   const refRec = ret.amountReceived ?? ret.amount_received ?? 0;
+                  const writeOff = ret.writeOffAmount ?? ret.write_off_amount ?? 0;
                   const pendRec = ret.pendingReceivable ?? ret.pending_receivable ?? 0;
                   const setType = ret.settlementType || ret.settlement_type || 'cash';
                   const status = ret.status || 'completed';
@@ -671,6 +677,12 @@ export function PurchasesPayablesTab() {
                       </TableCell>
                       <TableCell sx={{ fontWeight: 600 }}>{retNumber}</TableCell>
                       <TableCell>{retDate}</TableCell>
+                      <TableCell sx={{ textTransform: 'capitalize' }}>
+                        {retMode ? retMode.replace('_', ' ') : '—'}
+                      </TableCell>
+                      <TableCell sx={{ textTransform: 'capitalize' }}>
+                        {retReason ? retReason.replace('_', ' ') : '—'}
+                      </TableCell>
                       <TableCell sx={{ fontWeight: 600 }}>{supName}</TableCell>
                       <TableCell>{poRef || '—'}</TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
@@ -678,6 +690,15 @@ export function PurchasesPayablesTab() {
                       </TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: '#10B981' }}>
                         {formatCurrency(refRec)}
+                      </TableCell>
+                      <TableCell
+                        align="right"
+                        sx={{
+                          fontVariantNumeric: 'tabular-nums',
+                          color: writeOff > 0 ? '#F43F5E' : 'text.secondary',
+                        }}
+                      >
+                        {formatCurrency(writeOff)}
                       </TableCell>
                       <TableCell
                         align="right"

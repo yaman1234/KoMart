@@ -63,6 +63,34 @@ def _parse_received_date(raw: str | None) -> str:
     return parsed.isoformat()
 
 
+def _movement_reason(
+    *,
+    return_number: str,
+    reason: ReturnReason,
+    context_label: str,
+    remarks: str,
+) -> str:
+    reason_val = reason.value if hasattr(reason, "value") else str(reason)
+    label = reason_val.replace("_", " ")
+    base = f"{return_number} ({label}) — {context_label}" if context_label else f"{return_number} ({label})"
+    note = (remarks or "").strip()
+    return f"{base}: {note}" if note else base
+
+
+async def _rollback_failed_return(
+    doc: PurchaseReturn,
+    deductions_made: list,
+    adjustment_ids: list,
+) -> None:
+    if deductions_made:
+        from app.services.stock import restock_from_deductions
+        await restock_from_deductions(deductions_made)
+    if adjustment_ids:
+        from app.models.inventory import StockAdjustment
+        await StockAdjustment.find({"_id": {"$in": adjustment_ids}}).delete()
+    await doc.delete()
+
+
 async def _payments_for(return_id: str) -> list[PurchaseReturnPaymentResponse]:
     entries = await find_by_reference("purchase_return", return_id)
     entries = sorted(
@@ -461,8 +489,19 @@ async def _apply_po_linked_settlement(
         return
 
     if settlement == ReturnSettlementType.reduce_payable:
-        new_total = round(max(0.0, float(po.total_amount or 0) - total_amount), 2)
-        new_status = compute_payment_status(float(po.amount_paid or 0), new_total)
+        po_total = float(po.total_amount or 0)
+        po_paid = float(po.amount_paid or 0)
+        unpaid = round(max(0.0, po_total - po_paid), 2)
+        if total_amount > unpaid + 0.001:
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Reduce payable ({total_amount}) exceeds unpaid PO balance ({unpaid}). "
+                    "Use Refund for the already-paid portion."
+                ),
+            )
+        new_total = round(max(0.0, po_total - total_amount), 2)
+        new_status = compute_payment_status(po_paid, new_total)
         await po.set({
             "total_amount": new_total,
             "payment_status": new_status,
@@ -524,8 +563,9 @@ async def create_purchase_return(
 ) -> PurchaseReturn:
     mode = body.return_mode or PurchaseReturnMode.po_linked
     settlement = body.settlement_type or ReturnSettlementType.refund
-    from app.services.time_nepal import today_npt
+    from app.services.time_nepal import resolve_sale_created_at, today_npt
     return_date = (body.return_date or "").strip() or today_npt().isoformat()
+    movement_created_at = resolve_sale_created_at(return_date)
 
     qty_by_product: dict[str, int] = {}
     for raw in body.items:
@@ -559,7 +599,7 @@ async def create_purchase_return(
 
         built_items, total_amount = await _build_po_linked_items(po, qty_by_product)
 
-        # Pre-validate refund coverage before touching stock
+        # Pre-validate refund / reduce_payable coverage before touching stock
         if settlement == ReturnSettlementType.refund and total_amount > 0:
             if float(po.amount_paid or 0) + 0.001 < total_amount:
                 raise HTTPException(
@@ -567,6 +607,16 @@ async def create_purchase_return(
                     detail=(
                         "Refund requires amount already paid covering the return total. "
                         "Use Reduce payable for unpaid balance, or lower the return qty."
+                    ),
+                )
+        if settlement == ReturnSettlementType.reduce_payable and total_amount > 0:
+            unpaid = round(max(0.0, float(po.total_amount or 0) - float(po.amount_paid or 0)), 2)
+            if total_amount > unpaid + 0.001:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        f"Reduce payable ({total_amount}) exceeds unpaid PO balance ({unpaid}). "
+                        "Use Refund for the already-paid portion."
                     ),
                 )
 
@@ -600,6 +650,13 @@ async def create_purchase_return(
         await doc.insert()
         return_id = str(doc.id)
         deductions_made: list = []
+        adjustment_ids: list = []
+        move_reason = _movement_reason(
+            return_number=return_number,
+            reason=doc.reason,
+            context_label=po.order_number or po.supplier_name,
+            remarks=doc.remarks,
+        )
 
         try:
             for item in built_items:
@@ -611,6 +668,9 @@ async def create_purchase_return(
                         base_qty=item.return_qty,
                         created_by=current_user.name,
                         reference_id=return_id,
+                        reason=move_reason,
+                        created_at=movement_created_at,
+                        adjustment_ids_out=adjustment_ids,
                     )
                 )
             if settlement != ReturnSettlementType.refund:
@@ -625,10 +685,7 @@ async def create_purchase_return(
                     current_user=current_user,
                 )
         except Exception:
-            if deductions_made:
-                from app.services.stock import restock_from_deductions
-                await restock_from_deductions(deductions_made)
-            await doc.delete()
+            await _rollback_failed_return(doc, deductions_made, adjustment_ids)
             raise
 
     else:
@@ -692,6 +749,13 @@ async def create_purchase_return(
         await doc.insert()
         return_id = str(doc.id)
         deductions_made: list = []
+        adjustment_ids: list = []
+        move_reason = _movement_reason(
+            return_number=return_number,
+            reason=doc.reason,
+            context_label=supplier_name,
+            remarks=doc.remarks,
+        )
 
         try:
             for item in built_items:
@@ -703,7 +767,10 @@ async def create_purchase_return(
                         base_qty=item.return_qty,
                         created_by=current_user.name,
                         reference_id=return_id,
+                        reason=move_reason,
                         allow_unlinked=include_all,
+                        created_at=movement_created_at,
+                        adjustment_ids_out=adjustment_ids,
                     )
                 )
             if settlement != ReturnSettlementType.refund:
@@ -718,10 +785,7 @@ async def create_purchase_return(
                     current_user=current_user,
                 )
         except Exception:
-            if deductions_made:
-                from app.services.stock import restock_from_deductions
-                await restock_from_deductions(deductions_made)
-            await doc.delete()
+            await _rollback_failed_return(doc, deductions_made, adjustment_ids)
             raise
 
     await bump_commerce_caches()

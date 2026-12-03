@@ -22,7 +22,7 @@ import { useFormatDate } from '@/hooks/useFormatDate';
 import { getErrorMessage } from '@/services/apiClient';
 import { showSuccess } from '@/utils/toast';
 import type { BankReconciliation } from '@/types';
-import { todayIso, shiftDate, LineRow, StatusChip, SectionHeader } from './shared';
+import { todayIso, shiftDate, LineRow, ColHeader, StatusChip, SectionHeader, HistoryPagination } from './shared';
 
 function BankEntryTab({ onSaved }: { onSaved: () => void }) {
   const theme = useTheme();
@@ -223,16 +223,7 @@ function BankEntryTab({ onSaved }: { onSaved: () => void }) {
           <Paper variant="outlined" sx={{ overflow: 'hidden', mb: 2 }}>
             <SectionHeader title="Expected Balance" />
             <Box sx={{ p: 1.5 }}>
-              {/* Column headers */}
-              <Box sx={{ display: 'flex', alignItems: 'center', mb: 1, pb: 0.75, borderBottom: `2px solid ${isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.13)'}` }}>
-                <Typography variant="caption" sx={{ flex: 1, fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'text.secondary' }}>Description</Typography>
-                <Box sx={{ borderLeft: `2px solid ${isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.13)'}`, pl: 1.5, pr: 0.5, minWidth: 95, textAlign: 'right' }}>
-                  <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'text.secondary' }}>Amount</Typography>
-                </Box>
-                <Box sx={{ borderLeft: `2px solid ${isDark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.13)'}`, pl: 1.5, minWidth: 105, textAlign: 'right' }}>
-                  <Typography variant="caption" sx={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: 0.6, color: 'text.secondary' }}>Subtotal</Typography>
-                </Box>
-              </Box>
+              <ColHeader />
               {/* Previous Balances */}
               <Box sx={{
                 px: 1.5, py: 1, mb: 1, borderRadius: 1,
@@ -284,6 +275,7 @@ function BankEntryTab({ onSaved }: { onSaved: () => void }) {
           <Paper variant="outlined" sx={{ overflow: 'hidden' }}>
             <SectionHeader title="Actual vs Expected" />
             <Box sx={{ p: 1.5 }}>
+              <ColHeader />
               <Box sx={{
                 px: 1.5, py: 1, mb: 1, borderRadius: 1,
                 background: isDark ? 'linear-gradient(90deg, rgba(29,53,87,0.45) 0%, rgba(42,63,95,0.3) 100%)' : 'linear-gradient(90deg, rgba(29,53,87,0.07) 0%, rgba(69,123,157,0.05) 100%)',
@@ -340,8 +332,11 @@ function BankHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
   const theme = useTheme();
   const isDark = theme.palette.mode === 'dark';
   const formatDate = useFormatDate();
-  const { data, isLoading } = useReconciliationList();
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const { data, isLoading } = useReconciliationList({ page, pageSize });
   const records = data?.data ?? [];
+  const total = data?.total ?? 0;
   const [selected, setSelected] = useState<BankReconciliation | null>(null);
 
   const colBorder = `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(0,0,0,0.1)'}`;
@@ -358,6 +353,9 @@ function BankHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
     <Box>
       {records.length === 0 && !isLoading && (
         <Alert severity="info">No bank reconciliations saved yet. Use the Entry tab to create one.</Alert>
+      )}
+      {isLoading && (
+        <Alert severity="info">Loading bank reconciliations…</Alert>
       )}
       {selected && (
         <Box sx={{ mb: 3 }}>
@@ -389,7 +387,7 @@ function BankHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
           </Grid>
         </Box>
       )}
-      {records.length > 0 && (
+      {total > 0 && (
         <Paper variant="outlined" sx={{ overflowX: 'auto', borderRadius: 2, border: `1px solid ${isDark ? '#2A3F5F' : '#C5D8EE'}` }}>
           <Table size="small" sx={{ minWidth: 900 }}>
             <TableHead>
@@ -444,6 +442,13 @@ function BankHistoryTab({ onEdit }: { onEdit: (date: string) => void }) {
               })}
             </TableBody>
           </Table>
+          <HistoryPagination
+            total={total}
+            page={page}
+            pageSize={pageSize}
+            onPageChange={p => { setPage(p); setSelected(null); }}
+            onPageSizeChange={s => { setPageSize(s); setPage(1); }}
+          />
         </Paper>
       )}
     </Box>

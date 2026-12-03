@@ -151,6 +151,10 @@ async def create_stock_count(
             uom=p.uom or "pcs",
             image_url=p.images[0] if p.images else "",
             unit_cost=p.cost_price,
+            selling_price=getattr(p, "selling_price", 0.0) or 0.0,
+            pack_selling_price=getattr(p, "pack_selling_price", 0.0) or 0.0,
+            units_per_buy_uom=getattr(p, "units_per_buy_uom", 1) or 1,
+            sell_mode=(p.sell_mode.value if hasattr(p.sell_mode, "value") else str(getattr(p, "sell_mode", "unit") or "unit")),
             snapshot_qty=stock_map.get(str(p.id), 0),
         )
         for p in products

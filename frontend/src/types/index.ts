@@ -5069,7 +5069,13 @@ export interface StockCountItem {
 
   unitCost: number;
 
+  sellingPrice: number;
 
+  packSellingPrice: number;
+
+  unitsPerBuyUom: number;
+
+  sellMode: string;
 
   snapshotQty: number;   // -1 means hidden (blind mode)
 
@@ -7063,9 +7069,7 @@ export interface PurchaseReturnRow {
 
 
   returnNumber: string;
-
-
-
+  returnMode?: string;
   orderNumber: string;
 
 
@@ -7099,9 +7103,7 @@ export interface PurchaseReturnRow {
 
 
   pendingReceivable: number;
-
-
-
+  reason?: string;
   status: string;
 
 
@@ -7115,13 +7117,8 @@ export interface PurchaseReturnRow {
 
 
   return_id?: string;
-
-
-
   return_number?: string;
-
-
-
+  return_mode?: string;
   order_number?: string;
 
 
@@ -7219,9 +7216,10 @@ export interface PurchasingPayablesReport {
 
 
   totalSupplierReceivables: number;
-
-
-
+  returnsByReason?: Record<string, number>;
+  returnsBySettlement?: Record<string, number>;
+  returns_by_reason?: Record<string, number>;
+  returns_by_settlement?: Record<string, number>;
   returnsLedger: PurchaseReturnRow[];
 
 

@@ -11,6 +11,8 @@ import {
   LinearProgress,
   Paper,
   TextField,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography,
   Alert,
   Stack,
@@ -20,6 +22,7 @@ import ArrowForwardIcon from '@mui/icons-material/ArrowForward';
 import QrCodeScannerIcon from '@mui/icons-material/QrCodeScanner';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import SaveIcon from '@mui/icons-material/Save';
+import AllInboxOutlinedIcon from '@mui/icons-material/AllInboxOutlined';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { stockCountService } from '@/services';
 import { showApiError, showSuccess } from '@/utils/toast';
@@ -27,6 +30,9 @@ import { navigateBack } from '@/utils';
 import { QUERY_KEYS } from '@/constants';
 import { useAuthStore } from '@/store';
 import type { StockCountItem } from '@/types';
+import { sellAsLabel } from '@/pages/purchase-orders/poTerminology';
+import { effectiveSellMode } from '@/pages/products/productStockFilter';
+import type { SellAsFilter } from '@/pages/products/productStockFilter';
 
 export function StockCountCountPage() {
   const { id } = useParams<{ id: string }>();
@@ -36,6 +42,8 @@ export function StockCountCountPage() {
   const isManager = currentUser?.role === 'admin' || currentUser?.role === 'manager';
 
   const [search, setSearch] = useState('');
+  const [sellAsFilter, setSellAsFilter] = useState<SellAsFilter>('');
+  const [conversionOnly, setConversionOnly] = useState(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [qty, setQty] = useState('');
   const [lightboxOpen, setLightboxOpen] = useState(false);
@@ -62,14 +70,35 @@ export function StockCountCountPage() {
   const filteredItems = useMemo((): StockCountItem[] => {
     if (!sc) return [];
     const q = search.trim().toLowerCase();
-    if (!q) return sc.items;
-    return sc.items.filter(
-      (i) =>
-        i.productName.toLowerCase().includes(q) ||
-        i.sku.toLowerCase().includes(q) ||
-        i.barcode.toLowerCase().includes(q),
-    );
-  }, [sc, search]);
+    let items = sc.items;
+    if (q) {
+      items = items.filter(
+        (i) =>
+          i.productName.toLowerCase().includes(q) ||
+          i.sku.toLowerCase().includes(q) ||
+          i.barcode.toLowerCase().includes(q),
+      );
+    }
+    if (sellAsFilter) {
+      items = items.filter((i) => effectiveSellMode(i) === sellAsFilter);
+    }
+    if (conversionOnly) {
+      items = items.filter((i) => (i.unitsPerBuyUom ?? 1) > 1);
+    }
+    return items;
+  }, [sc, search, sellAsFilter, conversionOnly]);
+
+  const handleSellAsFilterChange = (val: SellAsFilter) => {
+    setSellAsFilter(val);
+    setCurrentIndex(0);
+    setQty('');
+  };
+
+  const handleConversionToggle = () => {
+    setConversionOnly((v) => !v);
+    setCurrentIndex(0);
+    setQty('');
+  };
 
   const currentItem: StockCountItem | undefined = filteredItems[currentIndex];
 
@@ -124,6 +153,15 @@ export function StockCountCountPage() {
   const progress = sc.totalProducts > 0 ? (totalCounted / sc.totalProducts) * 100 : 0;
   const varianceQty = currentItem?.varianceQty ?? 0;
   const varianceColor = varianceQty < 0 ? '#ef4444' : varianceQty > 0 ? '#f97316' : '#22c55e';
+
+  const unitsPerPack = Math.max(1, Math.floor(Number(currentItem?.unitsPerBuyUom) || 1));
+  const currentSellAs = currentItem ? effectiveSellMode(currentItem) : 'piece';
+  const sellAsLabel_ = currentItem ? sellAsLabel(currentItem.sellMode, unitsPerPack) : '';
+  const piecePrice = currentItem?.sellingPrice ?? 0;
+  const packPrice = (currentItem?.packSellingPrice ?? 0) > 0
+    ? (currentItem?.packSellingPrice ?? 0)
+    : piecePrice * unitsPerPack;
+  const fmtPrice = (v: number) => `Rs. ${Number(v || 0).toFixed(2)}`;
 
   return (
     <Box sx={{ maxWidth: 560, mx: 'auto', p: { xs: 1.5, sm: 2.5 } }}>
@@ -219,6 +257,31 @@ export function StockCountCountPage() {
         autoFocus
       />
 
+      {/* ── Sell-as / conversion filters ── */}
+      <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1 }} useFlexGap>
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={sellAsFilter}
+          onChange={(_, v: SellAsFilter) => { if (v !== null) handleSellAsFilterChange(v); }}
+        >
+          <ToggleButton value="">All</ToggleButton>
+          <ToggleButton value="piece">Piece only</ToggleButton>
+          <ToggleButton value="unit">Pack only</ToggleButton>
+          <ToggleButton value="both">Pack &amp; piece</ToggleButton>
+        </ToggleButtonGroup>
+        <Chip
+          icon={<AllInboxOutlinedIcon sx={{ fontSize: '1rem !important' }} />}
+          label="Conversion"
+          size="small"
+          variant={conversionOnly ? 'filled' : 'outlined'}
+          color={conversionOnly ? 'primary' : 'default'}
+          onClick={handleConversionToggle}
+          sx={{ fontWeight: 600, cursor: 'pointer' }}
+          title="Only products that use a pack ↔ piece conversion (Per pack > 1)"
+        />
+      </Stack>
+
       {/* ── Pagination ── */}
       {filteredItems.length > 1 && (
         <Box sx={{ display: 'flex', alignItems: 'center', mb: 1.5 }}>
@@ -269,6 +332,33 @@ export function StockCountCountPage() {
                 <Chip label={`SKU: ${currentItem.sku}`} size="small" variant="outlined" sx={{ fontSize: '0.7rem', height: 20 }} />
                 <Chip label={`Category: ${currentItem.category}`} size="small" variant="outlined" sx={{ fontSize: '0.7rem', height: 20 }} />
                 <Chip label={`Unit: ${currentItem.uom}`} size="small" variant="outlined" sx={{ fontSize: '0.7rem', height: 20 }} />
+                <Chip
+                  label={`Sell as: ${sellAsLabel_}${unitsPerPack > 1 ? ` · ${unitsPerPack}/pack` : ''}`}
+                  size="small"
+                  variant="outlined"
+                  color={currentSellAs === 'unit' ? 'primary' : currentSellAs === 'both' ? 'secondary' : 'default'}
+                  sx={{ fontSize: '0.7rem', height: 20, fontWeight: 600 }}
+                />
+              </Stack>
+              <Stack direction="row" spacing={0.75} sx={{ flexWrap: 'wrap', mt: 0.75 }} useFlexGap>
+                {currentSellAs !== 'unit' && (
+                  <Chip
+                    label={`${fmtPrice(piecePrice)} / pc`}
+                    size="small"
+                    color="success"
+                    variant="outlined"
+                    sx={{ fontSize: '0.7rem', height: 20, fontWeight: 700 }}
+                  />
+                )}
+                {currentSellAs !== 'piece' && (
+                  <Chip
+                    label={`${fmtPrice(packPrice)} / pack`}
+                    size="small"
+                    color="success"
+                    variant="outlined"
+                    sx={{ fontSize: '0.7rem', height: 20, fontWeight: 700 }}
+                  />
+                )}
               </Stack>
               {currentItem.barcode && (
                 <Typography variant="caption" color="text.disabled" sx={{ mt: 0.5, display: 'block' }}>

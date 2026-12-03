@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
   Box,
+  Chip,
   Collapse,
   CircularProgress,
   IconButton,
@@ -20,7 +21,6 @@ import {
   Typography,
   Tooltip,
 } from '@mui/material';
-import ExpandLessIcon from '@mui/icons-material/ExpandLess';
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import LinkOutlinedIcon from '@mui/icons-material/LinkOutlined';
 import { Link as RouterLink } from 'react-router-dom';
@@ -108,6 +108,7 @@ export function PurchaseOrderImpactDetails({ purchaseOrder }: { purchaseOrder: P
   return (
     <Paper variant="outlined" sx={{ mt: 3, mb: 3, overflow: 'hidden' }}>
       <Box
+        onClick={() => setRecordsOpen((open) => !open)}
         sx={{
           px: 2,
           py: 1.5,
@@ -116,24 +117,50 @@ export function PurchaseOrderImpactDetails({ purchaseOrder }: { purchaseOrder: P
           gap: 1,
           background: 'linear-gradient(135deg, #0f766e 0%, #0d9488 60%, #14b8a6 100%)',
           borderRadius: '4px 4px 0 0',
+          cursor: 'pointer',
+          userSelect: 'none',
+          '&:hover': { filter: 'brightness(1.08)' },
         }}
       >
         <LinkOutlinedIcon fontSize="small" sx={{ color: 'rgba(255,255,255,0.85)' }} />
         <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#fff', letterSpacing: 0.3 }}>
           Associated Records
         </Typography>
-        <Tooltip title={recordsOpen ? 'Collapse associated records' : 'Expand associated records'}>
-          <IconButton
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.75, ml: 'auto' }}>
+          <Chip
+            label={`Expenses: ${expenses.length}`}
             size="small"
-            aria-label={recordsOpen ? 'Collapse associated records' : 'Expand associated records'}
-            aria-expanded={recordsOpen}
-            aria-controls="purchase-order-associated-records"
-            onClick={() => setRecordsOpen((open) => !open)}
-            sx={{ ml: 'auto', color: '#fff' }}
-          >
-            {recordsOpen ? <ExpandLessIcon /> : <ExpandMoreIcon />}
-          </IconButton>
-        </Tooltip>
+            sx={{ height: 20, fontSize: '0.7rem', bgcolor: 'rgba(255,255,255,0.18)', color: '#fff', border: '1px solid rgba(255,255,255,0.35)', fontWeight: 600 }}
+          />
+          <Chip
+            label={`Wallet: ${ledgerEntries.length}`}
+            size="small"
+            sx={{ height: 20, fontSize: '0.7rem', bgcolor: 'rgba(255,255,255,0.18)', color: '#fff', border: '1px solid rgba(255,255,255,0.35)', fontWeight: 600 }}
+          />
+          <Chip
+            label={`Batches: ${batchRecords.length}`}
+            size="small"
+            sx={{ height: 20, fontSize: '0.7rem', bgcolor: 'rgba(255,255,255,0.18)', color: '#fff', border: '1px solid rgba(255,255,255,0.35)', fontWeight: 600 }}
+          />
+          <Tooltip title={recordsOpen ? 'Collapse associated records' : 'Expand associated records'}>
+            <IconButton
+              size="small"
+              aria-label={recordsOpen ? 'Collapse associated records' : 'Expand associated records'}
+              aria-expanded={recordsOpen}
+              aria-controls="purchase-order-associated-records"
+              onClick={(event) => { event.stopPropagation(); setRecordsOpen((open) => !open); }}
+              sx={{ color: '#fff' }}
+            >
+              <ExpandMoreIcon
+                sx={{
+                  fontSize: 20,
+                  transition: 'transform 0.2s',
+                  transform: recordsOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+                }}
+              />
+            </IconButton>
+          </Tooltip>
+        </Box>
       </Box>
 
       <Collapse
