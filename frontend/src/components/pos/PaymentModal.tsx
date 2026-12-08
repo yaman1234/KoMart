@@ -214,6 +214,9 @@ export function PaymentModal({
   const payableTotal = roundOffEnabled ? roundToNearest5(rawTotal) : rawTotal;
   const roundOffAmount = roundOffEnabled ? Math.round((payableTotal - rawTotal) * 100) / 100 : 0;
 
+  // Online / delivery orders must be tied to a real customer — not Walk-In.
+  const needsCustomer = isOnlineOrder && !customerId;
+
   const tenderedNum = parseFloat(tendered) || 0;
   const change = tenderedNum - payableTotal;
   const showReceipt = !!transaction;
@@ -221,6 +224,7 @@ export function PaymentModal({
   const breakdown = draft.discountBreakdown;
 
   const handleConfirm = () => {
+    if (needsCustomer) return;
     onConfirm({
       method,
       tendered: method === 'cash' ? tenderedNum : undefined,
@@ -701,12 +705,27 @@ export function PaymentModal({
               overflow: { md: 'auto' },
             }}
           >
-            <Paper variant="outlined" sx={{ p: 1, borderRadius: 2, flexShrink: 0 }}>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: 1,
+                borderRadius: 2,
+                flexShrink: 0,
+                borderColor: needsCustomer ? 'error.main' : 'divider',
+                background: needsCustomer ? 'rgba(211, 47, 47, 0.04)' : undefined,
+              }}
+            >
               <CustomerPicker
                 customerId={customerId}
                 onCustomerChange={onCustomerChange}
                 onAddCustomer={onAddCustomer}
+                required={needsCustomer}
               />
+              {needsCustomer && (
+                <Typography variant="caption" sx={{ display: 'block', color: 'error.main', fontWeight: 600, mt: 0.5 }}>
+                  Customer required for online / delivery orders
+                </Typography>
+              )}
             </Paper>
 
             {/* Online Order */}
@@ -748,6 +767,23 @@ export function PaymentModal({
                     />
                   ))}
                 </Box>
+              )}
+              {isOnlineOrder && (
+                <Alert
+                  severity={needsCustomer ? 'warning' : 'info'}
+                  icon={false}
+                  sx={{ mt: 0.75, py: 0.5, px: 1, '& .MuiAlert-message': { fontSize: '0.75rem' } }}
+                >
+                  {needsCustomer ? (
+                    <>
+                      <strong>Customer required.</strong> Online / delivery orders cannot use
+                      Walk-In Customer — search and select the customer above before confirming
+                      payment.
+                    </>
+                  ) : (
+                    <>A customer is required for online / delivery orders. Selected: {customer?.name ?? customerId}</>
+                  )}
+                </Alert>
               )}
             </Paper>
 
@@ -976,12 +1012,13 @@ export function PaymentModal({
           loading={loading}
           disabled={
             draft.items.length === 0
+            || needsCustomer
             || (method === 'cash' && (tenderedNum <= 0 || tenderedNum < payableTotal))
           }
           onClick={handleConfirm}
           sx={{ minWidth: 180 }}
         >
-          Confirm Payment
+          {needsCustomer ? 'Select Customer' : 'Confirm Payment'}
         </Button>
       </DialogActions>
     </Dialog>

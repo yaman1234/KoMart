@@ -20,6 +20,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { ReceiptView } from '@/components/pos/ReceiptView';
 import { ReceiptActions } from '@/components/pos/ReceiptActions';
 import { SaleDetailView } from './SaleDetailView';
+import { SaleAssociatedRecords } from './components/SaleAssociatedRecords';
 import { SaleEditDialog } from './SaleEditDialog';
 import { useTransaction, useUpdateTransaction, useVoidTransaction } from '@/hooks/useTransactions';
 import { useStoreSettings } from '@/hooks/useSettings';
@@ -105,6 +106,8 @@ export function SaleDetailPage() {
       />
 
       <SaleDetailView transaction={txn} />
+
+      <SaleAssociatedRecords transaction={txn} />
 
       {isVoided && txn.voidReason && (
         <Alert severity="warning" sx={{ mb: 2 }}>

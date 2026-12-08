@@ -141,6 +141,11 @@ from app.services.discounts import evaluate_discounts
 
 async def prepare_sale_body(body: TransactionCreate) -> TransactionCreate:
     """Apply promotion rules server-side, normalize prices/factors, validate loyalty."""
+    if getattr(body, "is_online_order", False) and not body.customer_id:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            detail="Online / delivery orders require a selected customer (not Walk-In)",
+        )
     product_map = await _load_products_map([i.product_id for i in body.items])
 
     priced_items: list[TransactionItem] = []

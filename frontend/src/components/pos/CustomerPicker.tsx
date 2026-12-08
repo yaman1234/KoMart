@@ -52,12 +52,14 @@ interface CustomerPickerProps {
   customerId: string | null;
   onCustomerChange: (id: string | null) => void;
   onAddCustomer: () => void;
+  required?: boolean;
 }
 
 export const CustomerPicker = memo(function CustomerPicker({
   customerId,
   onCustomerChange,
   onAddCustomer,
+  required = false,
 }: CustomerPickerProps) {
   const [inputValue, setInputValue] = useState('');
   const [open, setOpen] = useState(false);
@@ -89,9 +91,16 @@ export const CustomerPicker = memo(function CustomerPicker({
       <Typography
         variant="caption"
         component="label"
-        sx={{ display: 'block', fontWeight: 600, color: 'text.secondary', mb: 0.25, lineHeight: 1.2, fontSize: '0.7rem' }}
+        sx={{
+          display: 'block',
+          fontWeight: 600,
+          color: required ? 'error.main' : 'text.secondary',
+          mb: 0.25,
+          lineHeight: 1.2,
+          fontSize: '0.7rem',
+        }}
       >
-        Customer
+        Customer{required && <span aria-hidden> *</span>}
       </Typography>
       <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center' }}>
         <Autocomplete

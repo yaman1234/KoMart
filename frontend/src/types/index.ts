@@ -1390,6 +1390,10 @@ export interface InventoryMovementQueryParams {
 
 
 
+  referenceId?: string;
+
+
+
   search?: string;
 
 

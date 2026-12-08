@@ -384,10 +384,13 @@ def _build_movement_filters(
     movement_type: str,
     start_date: str,
     end_date: str,
+    reference_id: str = "",
 ) -> dict:
     filters: dict = {}
     if product_id:
         filters["product_id"] = product_id
+    if reference_id.strip():
+        filters["reference_id"] = reference_id.strip()
     if direction == "in":
         filters["quantity"] = {"$gt": 0}
     elif direction == "out":
@@ -485,6 +488,7 @@ async def list_movements(
     page: int = Query(1, ge=1),
     page_size: int = Query(25, ge=1, le=100),
     product_id: str = Query(""),
+    reference_id: str = Query(""),
     search: str = Query(""),
     direction: str = Query("", pattern="^(|in|out)$"),
     movement_type: str = Query("", pattern="^(|sale|void|receive|purchase_order|purchase_return|adjustment|damaged|correction|internal_use|expense)$"),
@@ -500,6 +504,7 @@ async def list_movements(
         movement_type=movement_type,
         start_date=start_date,
         end_date=end_date,
+        reference_id=reference_id,
     )
     data, total = await _query_movements(filters, search, page, page_size)
     return PaginatedResponse(
