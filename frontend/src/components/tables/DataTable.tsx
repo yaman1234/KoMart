@@ -88,6 +88,10 @@ export function DataTable<T>({
                       active={sortBy === col.sortKey}
                       direction={sortBy === col.sortKey ? sortOrder : 'asc'}
                       onClick={() => onSort(col.sortKey!)}
+                      sx={{
+                        '& .MuiTableSortLabel-icon': { opacity: 0.6, color: 'text.secondary' },
+                        '&.Mui-active .MuiTableSortLabel-icon': { opacity: 1, color: 'primary.main' },
+                      }}
                     >
                       {col.label}
                     </TableSortLabel>
