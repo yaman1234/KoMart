@@ -14,6 +14,7 @@ import {
   DialogContent,
   DialogActions,
   TextField,
+  InputAdornment,
   MenuItem,
   Alert,
   LinearProgress,
@@ -22,6 +23,7 @@ import {
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import EditIcon from '@mui/icons-material/Edit';
+import SearchIcon from '@mui/icons-material/Search';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatCard } from '@/components/common/StatCard';
@@ -70,6 +72,9 @@ export function StockCountDetailPage() {
 
   const [tab, setTab] = useState(0);
   const [vFilter, setVFilter] = useState<VarianceFilter>('all');
+  const [search, setSearch] = useState('');
+  const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
+  const [sortBy, setSortBy] = useState<'snapshotQty' | 'varianceQty' | ''>('');
   const [reasonDialog, setReasonDialog] = useState<StockCountItem | null>(null);
   const [reason, setReason] = useState('');
   const [reasonNote, setReasonNote] = useState('');
@@ -125,11 +130,6 @@ export function StockCountDetailPage() {
     onError: (err) => showApiError(err, 'Failed to save reason.'),
   });
 
-  const filteredItems = useMemo(
-    () => (Array.isArray(sc?.items) ? sc.items : []).filter((i) => applyVarianceFilter(i, vFilter)),
-    [sc, vFilter],
-  );
-
   const isBlind = sc?.countMode === 'blind';
   const canCount = sc?.status === 'counting' || sc?.status === 'recount_required';
   const canSubmit = sc?.status === 'counting';
@@ -143,6 +143,44 @@ export function StockCountDetailPage() {
 
   const showVariance = isManager || sc?.status !== 'counting';
 
+  const filteredItems = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    const items = (Array.isArray(sc?.items) ? sc.items : []).filter((item) => {
+      if (!applyVarianceFilter(item, vFilter)) return false;
+      return !query
+        || item.productName.toLowerCase().includes(query)
+        || item.sku.toLowerCase().includes(query)
+        || item.barcode.toLowerCase().includes(query);
+    });
+
+    const canSort = (sortBy === 'snapshotQty' && showSystemQty)
+      || (sortBy === 'varianceQty' && showVariance);
+    if (canSort) {
+      items.sort((a, b) => {
+        const aValue = sortBy === 'snapshotQty' ? a.snapshotQty : a.varianceQty;
+        const bValue = sortBy === 'snapshotQty' ? b.snapshotQty : b.varianceQty;
+        const aMissing = aValue === null || (sortBy === 'snapshotQty' && aValue === -1);
+        const bMissing = bValue === null || (sortBy === 'snapshotQty' && bValue === -1);
+        if (aMissing !== bMissing) return aMissing ? 1 : -1;
+        if (aMissing || bMissing) return 0;
+        if (aValue === null || bValue === null) return 0;
+        return (aValue - bValue) * (sortOrder === 'asc' ? 1 : -1);
+      });
+    }
+
+    return items;
+  }, [sc, vFilter, search, showSystemQty, showVariance, sortBy, sortOrder]);
+
+  const handleSort = (sortKey: string) => {
+    if (sortKey !== 'snapshotQty' && sortKey !== 'varianceQty') return;
+    if (sortBy === sortKey) {
+      setSortOrder((order) => order === 'asc' ? 'desc' : 'asc');
+    } else {
+      setSortBy(sortKey);
+      setSortOrder('asc');
+    }
+  };
+
   const columns: Column<StockCountItem>[] = [
     { id: 'productName', label: 'Product', accessor: 'productName', minWidth: 180 },
     { id: 'sku', label: 'SKU', accessor: 'sku', minWidth: 110 },
@@ -153,6 +191,8 @@ export function StockCountDetailPage() {
         id: 'snapshotQty',
         label: 'System Qty',
         align: 'right' as const,
+        sortable: true,
+        sortKey: 'snapshotQty',
         render: (row: StockCountItem) =>
           row.snapshotQty === -1
             ? <Typography variant="body2" sx={{ color: 'text.disabled' }}>Hidden</Typography>
@@ -203,6 +243,8 @@ export function StockCountDetailPage() {
           id: 'varianceQty',
           label: 'Variance',
           align: 'right' as const,
+          sortable: true,
+          sortKey: 'varianceQty',
           render: (row: StockCountItem) => {
             if (row.varianceQty === null) return '—';
             const v = row.varianceQty;
@@ -372,6 +414,23 @@ export function StockCountDetailPage() {
               />
             ))}
           </Box>
+          <TextField
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search product name, SKU, or barcode..."
+            size="small"
+            fullWidth
+            sx={{ mb: 2 }}
+            slotProps={{
+              input: {
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+              },
+            }}
+          />
           {isBlind && canCount && !isManager && (
             <Alert severity="info" sx={{ mb: 2 }}>
               Blind Count mode — system quantities are hidden until the count is submitted.
@@ -382,6 +441,10 @@ export function StockCountDetailPage() {
             rows={filteredItems}
             loading={false}
             getRowId={(r) => r.productId}
+            sortBy={sortBy || undefined}
+            sortOrder={sortOrder}
+            onSort={handleSort}
+            emptyMessage={search.trim() ? 'No products match your search.' : 'No items match this filter.'}
           />
         </>
       )}
