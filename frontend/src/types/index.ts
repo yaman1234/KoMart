@@ -5203,6 +5203,8 @@ export interface StockCount {
 
   items: StockCountItem[];
 
+  discontinuedProductIds: string[];
+
 
 
   auditTrail: StockCountAuditEntry[];

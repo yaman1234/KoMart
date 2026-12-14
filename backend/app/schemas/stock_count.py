@@ -34,6 +34,7 @@ class VarianceReasonUpdate(BaseModel):
 
 class ApproveRequest(BaseModel):
     notes: str = ""
+    discontinue_uncounted: bool = False
 
 
 class StockCountItemResponse(BaseModel):
@@ -82,6 +83,7 @@ class StockCountResponse(BaseModel):
     category_filter: str
     notes: str
     items: list[StockCountItemResponse]
+    discontinued_product_ids: list[str] = Field(default_factory=list)
     audit_trail: list[StockCountAuditEntryResponse]
     snapshot_taken_at: Optional[str]
     total_products: int

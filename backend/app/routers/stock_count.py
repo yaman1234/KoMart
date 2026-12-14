@@ -109,6 +109,7 @@ async def _sc_response(sc: StockCount, current_user: User | None = None) -> Stoc
         category_filter=sc.category_filter,
         notes=sc.notes,
         items=items,
+        discontinued_product_ids=sc.discontinued_product_ids,
         audit_trail=[
             {
                 "action": e.action,
@@ -330,7 +331,12 @@ async def approve(
     current_user: User = Depends(require_manager_or_above),
 ):
     sc = await _get_sc(sc_id)
-    sc = await approve_count(sc, current_user, body.notes)
+    sc = await approve_count(
+        sc,
+        current_user,
+        body.notes,
+        discontinue_uncounted=body.discontinue_uncounted,
+    )
     await log_audit(
         module=AuditModule.inventory,
         action="stock_count_approved",

@@ -75,6 +75,7 @@ class StockCount(Document):
     category_filter: str = ""       # if count_type == category
     notes: str = ""
     items: list[StockCountItem] = Field(default_factory=list)
+    discontinued_product_ids: list[str] = Field(default_factory=list)
     audit_trail: list[StockCountAuditEntry] = Field(default_factory=list)
     # snapshot metadata
     snapshot_taken_at: Optional[datetime] = None
