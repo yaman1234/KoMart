@@ -28,12 +28,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { PageHeader } from '@/components/common/PageHeader';
 import { StatCard } from '@/components/common/StatCard';
 import { DataTable, type Column } from '@/components/tables/DataTable';
-import { stockCountService } from '@/services';
-import { formatCurrency, navigateBack } from '@/utils';
+import { inventoryService, stockCountService } from '@/services';
+import { formatCurrency, formatDateTime, navigateBack } from '@/utils';
 import { showApiError, showSuccess } from '@/utils/toast';
 import { QUERY_KEYS } from '@/constants';
 import { useAuthStore } from '@/store';
-import type { StockCountItem, StockCountStatus } from '@/types';
+import type { InventoryMovement, StockCountItem, StockCountStatus } from '@/types';
 
 const STATUS_LABELS: Record<StockCountStatus, string> = {
   draft: 'Draft', counting: 'Counting', submitted: 'Submitted',
@@ -74,7 +74,11 @@ export function StockCountDetailPage() {
   const [vFilter, setVFilter] = useState<VarianceFilter>('all');
   const [search, setSearch] = useState('');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
-  const [sortBy, setSortBy] = useState<'snapshotQty' | 'varianceQty' | ''>('');
+  const [sortBy, setSortBy] = useState<
+    'snapshotQty' | 'unitsSoldInWindow' | 'varianceQty' | 'varianceValue' | ''
+  >('');
+  const [adjustmentPage, setAdjustmentPage] = useState(0);
+  const [adjustmentPageSize, setAdjustmentPageSize] = useState(25);
   const [reasonDialog, setReasonDialog] = useState<StockCountItem | null>(null);
   const [reason, setReason] = useState('');
   const [reasonNote, setReasonNote] = useState('');
@@ -90,6 +94,27 @@ export function StockCountDetailPage() {
       const s = q.state.data?.status;
       return s === 'counting' || s === 'recount_required' ? 10000 : false;
     },
+  });
+
+  const {
+    data: adjustmentMovements,
+    isLoading: isLoadingAdjustments,
+    isError: hasAdjustmentLoadError,
+    error: adjustmentLoadError,
+  } = useQuery({
+    queryKey: QUERY_KEYS.inventoryMovements(JSON.stringify({
+      stockCountId: id,
+      adjustmentId: sc?.adjustmentId ?? '',
+      page: adjustmentPage,
+      pageSize: adjustmentPageSize,
+    })),
+    queryFn: () => inventoryService.getMovements({
+      page: adjustmentPage + 1,
+      pageSize: adjustmentPageSize,
+      search: sc?.adjustmentId ? `Stock Count ${sc.adjustmentId}` : undefined,
+      movementType: 'correction',
+    }),
+    enabled: isManager && !!sc?.adjustmentId,
   });
 
   const invalidate = () => {
@@ -153,12 +178,21 @@ export function StockCountDetailPage() {
         || item.barcode.toLowerCase().includes(query);
     });
 
-    const canSort = (sortBy === 'snapshotQty' && showSystemQty)
-      || (sortBy === 'varianceQty' && showVariance);
+    const canSort = ((sortBy === 'snapshotQty' || sortBy === 'unitsSoldInWindow') && showSystemQty)
+      || ((sortBy === 'varianceQty' || sortBy === 'varianceValue') && showVariance);
     if (canSort) {
+      const getSortValue = (item: StockCountItem): number | null => {
+        switch (sortBy) {
+          case 'snapshotQty': return item.snapshotQty;
+          case 'unitsSoldInWindow': return item.unitsSoldInWindow;
+          case 'varianceQty': return item.varianceQty;
+          case 'varianceValue': return item.varianceValue;
+          default: return null;
+        }
+      };
       items.sort((a, b) => {
-        const aValue = sortBy === 'snapshotQty' ? a.snapshotQty : a.varianceQty;
-        const bValue = sortBy === 'snapshotQty' ? b.snapshotQty : b.varianceQty;
+        const aValue = getSortValue(a);
+        const bValue = getSortValue(b);
         const aMissing = aValue === null || (sortBy === 'snapshotQty' && aValue === -1);
         const bMissing = bValue === null || (sortBy === 'snapshotQty' && bValue === -1);
         if (aMissing !== bMissing) return aMissing ? 1 : -1;
@@ -172,7 +206,12 @@ export function StockCountDetailPage() {
   }, [sc, vFilter, search, showSystemQty, showVariance, sortBy, sortOrder]);
 
   const handleSort = (sortKey: string) => {
-    if (sortKey !== 'snapshotQty' && sortKey !== 'varianceQty') return;
+    if (
+      sortKey !== 'snapshotQty'
+      && sortKey !== 'unitsSoldInWindow'
+      && sortKey !== 'varianceQty'
+      && sortKey !== 'varianceValue'
+    ) return;
     if (sortBy === sortKey) {
       setSortOrder((order) => order === 'asc' ? 'desc' : 'asc');
     } else {
@@ -202,6 +241,8 @@ export function StockCountDetailPage() {
         id: 'unitsSoldInWindow',
         label: 'Sold During Count',
         align: 'right' as const,
+        sortable: true,
+        sortKey: 'unitsSoldInWindow',
         render: (row: StockCountItem) =>
           row.unitsSoldInWindow > 0 ? (
             <Typography variant="body2" sx={{ color: 'warning.main', fontWeight: 600 }}>
@@ -260,6 +301,8 @@ export function StockCountDetailPage() {
           id: 'varianceValue',
           label: 'Variance Value',
           align: 'right' as const,
+          sortable: true,
+          sortKey: 'varianceValue',
           render: (row: StockCountItem) => {
             if (row.varianceValue === null) return '—';
             const v = row.varianceValue;
@@ -311,6 +354,48 @@ export function StockCountDetailPage() {
         ),
       }]
       : []),
+  ];
+
+  const adjustmentColumns: Column<InventoryMovement>[] = [
+    {
+      id: 'date',
+      label: 'Date',
+      minWidth: 160,
+      render: (row) => formatDateTime(row.createdAt),
+    },
+    {
+      id: 'product',
+      label: 'Product',
+      minWidth: 180,
+      render: (row) => (
+        <Box>
+          <Typography variant="body2" sx={{ fontWeight: 500 }}>{row.productName}</Typography>
+          <Typography variant="caption" color="text.secondary">{row.productSku}</Typography>
+        </Box>
+      ),
+    },
+    {
+      id: 'movement',
+      label: 'Movement',
+      render: (row) => <Chip label={row.movementLabel} size="small" variant="outlined" />,
+    },
+    {
+      id: 'quantity',
+      label: 'Qty',
+      align: 'right',
+      render: (row) => (
+        <Typography
+          variant="body2"
+          sx={{ fontWeight: 700, color: row.quantity >= 0 ? 'success.main' : 'error.main' }}
+        >
+          {row.quantity > 0 ? `+${row.quantity}` : row.quantity}
+        </Typography>
+      ),
+    },
+    { id: 'before', label: 'Before', align: 'right', render: (row) => row.stockBefore },
+    { id: 'after', label: 'After', align: 'right', render: (row) => row.stockAfter },
+    { id: 'reason', label: 'Reason', minWidth: 180, render: (row) => row.reason || '—' },
+    { id: 'by', label: 'Adjusted By', render: (row) => row.createdBy || '—' },
   ];
 
   if (isLoading || !sc) return <LinearProgress />;
@@ -398,6 +483,7 @@ export function StockCountDetailPage() {
       <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable" scrollButtons="auto" allowScrollButtonsMobile sx={{ mb: 2 }}>
         <Tab label="Items" />
         <Tab label="Audit Trail" />
+        {isManager && <Tab label="Inventory Adjustments" />}
       </Tabs>
 
       {tab === 0 && (
@@ -447,6 +533,33 @@ export function StockCountDetailPage() {
             emptyMessage={search.trim() ? 'No products match your search.' : 'No items match this filter.'}
           />
         </>
+      )}
+
+      {isManager && tab === 2 && (
+        <Box>
+          {!sc.adjustmentId ? (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              Inventory adjustments will appear here after this count is approved.
+            </Alert>
+          ) : hasAdjustmentLoadError ? (
+            <Alert severity="error" sx={{ mb: 2 }}>
+              Failed to load inventory adjustments: {adjustmentLoadError instanceof Error ? adjustmentLoadError.message : 'Please try again.'}
+            </Alert>
+          ) : (
+            <DataTable
+              columns={adjustmentColumns}
+              rows={adjustmentMovements?.data ?? []}
+              loading={isLoadingAdjustments}
+              getRowId={(row) => row.id}
+              page={adjustmentPage}
+              pageSize={adjustmentPageSize}
+              total={adjustmentMovements?.total ?? 0}
+              onPageChange={setAdjustmentPage}
+              onPageSizeChange={setAdjustmentPageSize}
+              emptyMessage={`No inventory movements found for ${sc.countNumber}.`}
+            />
+          )}
+        </Box>
       )}
 
       {tab === 1 && (
