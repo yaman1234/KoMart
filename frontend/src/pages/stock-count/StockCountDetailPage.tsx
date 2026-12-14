@@ -20,6 +20,11 @@ import {
   LinearProgress,
   Tooltip,
   IconButton,
+  FormControl,
+  FormControlLabel,
+  FormLabel,
+  Radio,
+  RadioGroup,
 } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import EditIcon from '@mui/icons-material/Edit';
@@ -85,6 +90,7 @@ export function StockCountDetailPage() {
   const [finalQty, setFinalQty] = useState<string>('');
   const [confirmDialog, setConfirmDialog] = useState<'submit' | 'approve' | 'cancel' | 'recount' | null>(null);
   const [confirmNote, setConfirmNote] = useState('');
+  const [discontinueUncounted, setDiscontinueUncounted] = useState(false);
 
   const { data: sc, isLoading } = useQuery({
     queryKey: QUERY_KEYS.stockCount(id!),
@@ -128,8 +134,14 @@ export function StockCountDetailPage() {
     onError: (err) => showApiError(err, 'Submit failed.'),
   });
   const approveMutation = useMutation({
-    mutationFn: () => stockCountService.approve(id!, confirmNote),
-    onSuccess: () => { showSuccess('Count approved. Stock adjustments created.'); invalidate(); setConfirmDialog(null); },
+    mutationFn: () => stockCountService.approve(id!, confirmNote, discontinueUncounted),
+    onSuccess: () => {
+      showSuccess(discontinueUncounted
+        ? 'Count approved. Stock adjustments created and uncounted products marked discontinued.'
+        : 'Count approved. Stock adjustments created.');
+      invalidate();
+      setConfirmDialog(null);
+    },
     onError: (err) => showApiError(err, 'Approval failed.'),
   });
   const cancelMutation = useMutation({
@@ -167,6 +179,9 @@ export function StockCountDetailPage() {
     || sc?.status === 'completed' || sc?.status === 'approved';
 
   const showVariance = isManager || sc?.status !== 'counting';
+  const uncountedZeroStockCount = sc?.items.filter(
+    (item) => item.physicalQty === null && item.snapshotQty === 0,
+  ).length ?? 0;
 
   const filteredItems = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -204,6 +219,10 @@ export function StockCountDetailPage() {
 
     return items;
   }, [sc, vFilter, search, showSystemQty, showVariance, sortBy, sortOrder]);
+
+  const discontinuedProducts = (sc?.discontinuedProductIds ?? [])
+    .map((productId) => sc?.items.find((item) => item.productId === productId))
+    .filter((item): item is StockCountItem => item !== undefined);
 
   const handleSort = (sortKey: string) => {
     if (
@@ -440,7 +459,14 @@ export function StockCountDetailPage() {
               </Button>
             )}
             {canApprove && (
-              <Button variant="contained" color="success" onClick={() => setConfirmDialog('approve')}>
+              <Button
+                variant="contained"
+                color="success"
+                onClick={() => {
+                  setDiscontinueUncounted(false);
+                  setConfirmDialog('approve');
+                }}
+              >
                 Approve & Adjust Stock
               </Button>
             )}
@@ -544,6 +570,22 @@ export function StockCountDetailPage() {
             onSort={handleSort}
             emptyMessage={search.trim() ? 'No products match your search.' : 'No items match this filter.'}
           />
+          {discontinuedProducts.length > 0 && (
+            <Paper variant="outlined" sx={{ p: 2, mt: 2 }}>
+              <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
+                Discontinued by this approval ({discontinuedProducts.length})
+              </Typography>
+              <Box component="ul" sx={{ m: 0, pl: 3 }}>
+                {discontinuedProducts.map((item) => (
+                  <Box component="li" key={item.productId} sx={{ py: 0.25 }}>
+                    <Typography variant="body2">
+                      {item.productName} · {item.sku}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Paper>
+          )}
         </>
       )}
 
@@ -645,9 +687,30 @@ export function StockCountDetailPage() {
         </DialogTitle>
         <DialogContent sx={{ pt: 2 }}>
           {confirmDialog === 'approve' && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
-              This will create stock adjustment transactions for all variance items. This action cannot be undone.
-            </Alert>
+            <>
+              <Alert severity="warning" sx={{ mb: 2 }}>
+                This will create stock adjustment transactions for all counted variance items. Uncounted items will not have their stock adjusted. This action cannot be undone.
+              </Alert>
+              <FormControl sx={{ mb: 2 }}>
+                <FormLabel>Uncounted products with zero system quantity: {uncountedZeroStockCount}</FormLabel>
+                <RadioGroup
+                  value={discontinueUncounted ? 'discontinue' : 'continue'}
+                  onChange={(event) => setDiscontinueUncounted(event.target.value === 'discontinue')}
+                >
+                  <FormControlLabel
+                    value="continue"
+                    control={<Radio />}
+                    label="Continue — leave product status unchanged"
+                  />
+                  <FormControlLabel
+                    value="discontinue"
+                    control={<Radio />}
+                    label={`Discontinue ${uncountedZeroStockCount} zero-stock uncounted product${uncountedZeroStockCount === 1 ? '' : 's'}`}
+                    disabled={uncountedZeroStockCount === 0}
+                  />
+                </RadioGroup>
+              </FormControl>
+            </>
           )}
           <TextField
             label="Notes (optional)"

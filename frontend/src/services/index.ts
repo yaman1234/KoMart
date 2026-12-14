@@ -2345,9 +2345,16 @@ export const stockCountService = {
 
   },
 
-  approve: async (id: string, notes?: string): Promise<StockCount> => {
+  approve: async (
+    id: string,
+    notes?: string,
+    discontinueUncounted = false,
+  ): Promise<StockCount> => {
 
-    const { data } = await apiClient.post(`/stock-counts/${id}/approve`, { notes: notes ?? '' });
+    const { data } = await apiClient.post(`/stock-counts/${id}/approve`, {
+      notes: notes ?? '',
+      discontinue_uncounted: discontinueUncounted,
+    });
 
     return data as StockCount;
 

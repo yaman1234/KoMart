@@ -7,7 +7,7 @@ from math import ceil
 from fastapi import HTTPException, status
 
 from app.models.inventory import AdjustmentType, StockAdjustment
-from app.models.product import Product
+from app.models.product import Product, ProductStatus
 from app.models.stock_count import (
     CountMode,
     CountType,
@@ -333,7 +333,12 @@ async def set_variance_reason(
 
 # ── approve ───────────────────────────────────────────────────────────────────
 
-async def approve_count(sc: StockCount, user: User, notes: str = "") -> StockCount:
+async def approve_count(
+    sc: StockCount,
+    user: User,
+    notes: str = "",
+    discontinue_uncounted: bool = False,
+) -> StockCount:
     if sc.status not in (StockCountStatus.submitted, StockCountStatus.under_review):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="Count must be submitted or under review to approve.")
 
@@ -390,6 +395,45 @@ async def approve_count(sc: StockCount, user: User, notes: str = "") -> StockCou
             status.HTTP_409_CONFLICT,
             detail=f"Stock count partially failed for: {', '.join(failed_items)}. Review and retry.",
         )
+
+    if discontinue_uncounted:
+        from beanie import PydanticObjectId
+
+        uncounted_product_ids = [
+            PydanticObjectId(item.product_id)
+            for item in sc.items
+            if item.physical_qty is None and item.snapshot_qty == 0
+        ]
+        if uncounted_product_ids:
+            products_to_discontinue = await Product.find(
+                {
+                    "_id": {"$in": uncounted_product_ids},
+                    "status": {"$ne": ProductStatus.discontinued.value},
+                }
+            ).to_list()
+            product_ids_to_discontinue = [str(product.id) for product in products_to_discontinue]
+            modified_count = 0
+            if product_ids_to_discontinue:
+                result = await Product.get_motor_collection().update_many(
+                    {
+                        "_id": {"$in": [PydanticObjectId(pid) for pid in product_ids_to_discontinue]},
+                        "status": {"$ne": ProductStatus.discontinued.value},
+                    },
+                    {
+                        "$set": {
+                            "status": ProductStatus.discontinued.value,
+                            "updated_at": datetime.now(timezone.utc),
+                        }
+                    },
+                )
+                modified_count = result.modified_count
+            sc.discontinued_product_ids = product_ids_to_discontinue
+            _audit(
+                sc,
+                "uncounted_products_discontinued",
+                user,
+                f"{modified_count} uncounted products with zero system stock marked discontinued",
+            )
 
     sc.adjustment_id = sc.count_number  # use count number as reference
     sc.status = StockCountStatus.completed
