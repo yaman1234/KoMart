@@ -331,9 +331,21 @@ export function StockCountDetailPage() {
       ? [{
         id: 'reason',
         label: 'Reason',
+        minWidth: 200,
         render: (row: StockCountItem) => (
-          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            <Typography variant="body2">{row.reason || '—'}</Typography>
+          <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 0.5 }}>
+            <Box>
+              <Typography variant="body2">{row.reason || '—'}</Typography>
+              {row.reason === 'Other' && row.reasonNote && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: 'block', whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+                >
+                  Remarks: {row.reasonNote}
+                </Typography>
+              )}
+            </Box>
             {row.varianceQty !== 0 && row.varianceQty !== null && (
               <Tooltip title="Set reason">
                 <IconButton
